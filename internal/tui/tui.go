@@ -237,6 +237,7 @@ type model struct {
 	secErr       error
 	miseLife     func(context.Context, string, string) (image.Life, error)
 	refreshCache func()
+	miseLifeGen  int
 	advising     map[string]bool
 	log          *history.Log
 	vulns        map[string][]vuln.Advisory
@@ -676,6 +677,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return docMsg{msg.key, doc, err}
 		})
 	case miseLifeMsg:
+		if msg.gen != m.miseLifeGen {
+			break
+		}
 		if msg.err != nil {
 			m.secErr = msg.err
 		}

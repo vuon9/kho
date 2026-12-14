@@ -43,7 +43,7 @@ func TestMiseLifecycleShowsAsEOL(t *testing.T) {
 	if got := m.pkgs["mise"][0].Lifecycle; got == nil || !got.Ended {
 		t.Errorf("a latest lookup dropped the lifecycle: %+v", got)
 	}
-	m = update(t, m, miseLifeMsg{})
+	m = update(t, m, miseLifeMsg{gen: m.miseLifeGen})
 	if got := m.pkgs["mise"][0].Lifecycle; got != nil {
 		t.Errorf("a lookup with no answer kept the old lifecycle: %+v", got)
 	}

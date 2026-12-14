@@ -1245,7 +1245,7 @@ func namedVersions(pkgs []provider.Package, ref string) []string {
 	}
 	var versions []string
 	for _, p := range pkgs {
-		if p.Source == source && p.Name == name {
+		if p.Source == source && p.Name == name && !slices.Contains(versions, p.Version) {
 			versions = append(versions, p.Version)
 		}
 	}

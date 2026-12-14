@@ -331,3 +331,13 @@ func TestShowRefusesTwoVersionsOfASourcePackage(t *testing.T) {
 		t.Errorf("stderr %q", errOut.String())
 	}
 }
+
+func TestNamedVersionsCountsArchitectureCopiesOnce(t *testing.T) {
+	pkgs := []provider.Package{
+		{Source: "dnf", Name: "anvil", Version: "1.2.3-1.fc45"},
+		{Source: "dnf", Name: "anvil", Version: "1.2.3-1.fc45"},
+	}
+	if got := namedVersions(pkgs, "dnf/anvil"); !slices.Equal(got, []string{"1.2.3-1.fc45"}) {
+		t.Errorf("namedVersions = %v", got)
+	}
+}

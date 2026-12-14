@@ -36,7 +36,7 @@ func (c *Client) LifeFor(ctx context.Context, product, cycle string) (image.Life
 		return image.Life{}, nil
 	}
 	key := "life:" + product + "/" + cycle
-	if c.Cache != nil && !c.NoCache {
+	if c.Cache != nil && !c.skipCache() {
 		if _, life, ok := c.Cache.Get(key); ok {
 			return life, nil
 		}
@@ -61,7 +61,7 @@ func (c *Client) LifeForVersion(ctx context.Context, product, version string) (i
 		return image.Life{}, nil
 	}
 	key := "life:" + product + "/@" + version
-	if c.Cache != nil && !c.NoCache {
+	if c.Cache != nil && !c.skipCache() {
 		if _, life, ok := c.Cache.Get(key); ok {
 			return life, nil
 		}
