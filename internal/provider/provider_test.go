@@ -1176,6 +1176,9 @@ func TestDetect(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {
+			original := hostOS
+			hostOS = func() osRelease { return osRelease{} }
+			t.Cleanup(func() { hostOS = original })
 			bin, home := t.TempDir(), t.TempDir()
 			t.Setenv("PATH", bin)
 			t.Setenv("HOME", home)
@@ -1199,5 +1202,65 @@ func TestDetect(t *testing.T) {
 				t.Errorf("ready %v, skipped %v\nwant  %v, %v", ready, skipped, tt.ready, tt.skipped)
 			}
 		})
+	}
+}
+
+func TestDetectOnlyOffersTheHostsPackageManager(t *testing.T) {
+	original := hostOS
+	t.Cleanup(func() { hostOS = original })
+	hostOS = func() osRelease { return osRelease{ID: "fedora", VersionID: "45"} }
+	bin, home := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", home)
+	t.Setenv("GOBIN", filepath.Join(home, "gobin"))
+	if err := os.WriteFile(filepath.Join(bin, "dnf"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ready, skipped := Detect()
+	var readyNames []string
+	for _, p := range ready {
+		readyNames = append(readyNames, p.Name())
+	}
+	if !slices.Contains(readyNames, "dnf") {
+		t.Errorf("dnf is not ready on Fedora: %v", readyNames)
+	}
+	if _, ok := skipped["dnf"]; ok {
+		t.Errorf("an installed dnf was skipped: %v", skipped)
+	}
+	if slices.Contains(readyNames, "dpkg") {
+		t.Errorf("dpkg is ready on Fedora: %v", readyNames)
+	}
+	if _, ok := skipped["dpkg"]; ok {
+		t.Errorf("dpkg is a gap on Fedora: %v", skipped)
+	}
+}
+
+func TestDetectOffersDpkgOnDebian(t *testing.T) {
+	original := hostOS
+	t.Cleanup(func() { hostOS = original })
+	hostOS = func() osRelease { return osRelease{ID: "debian", VersionID: "12"} }
+	bin, home := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", home)
+	t.Setenv("GOBIN", filepath.Join(home, "gobin"))
+	if err := os.WriteFile(filepath.Join(bin, "dpkg-query"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ready, skipped := Detect()
+	var readyNames []string
+	for _, p := range ready {
+		readyNames = append(readyNames, p.Name())
+	}
+	if !slices.Contains(readyNames, "dpkg") {
+		t.Errorf("dpkg is not ready on Debian: %v", readyNames)
+	}
+	if _, ok := skipped["dpkg"]; ok {
+		t.Errorf("an installed dpkg was skipped: %v", skipped)
+	}
+	if slices.Contains(readyNames, "dnf") {
+		t.Errorf("dnf is ready on Debian: %v", readyNames)
+	}
+	if _, ok := skipped["dnf"]; ok {
+		t.Errorf("dnf is a gap on Debian: %v", skipped)
 	}
 }

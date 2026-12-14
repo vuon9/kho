@@ -62,6 +62,8 @@ type Env struct {
 	InspectImages func(context.Context, []image.Ref, []image.LocalImage, bool) []image.Ref
 	RefreshImages func()
 	SearchHub     func(context.Context, string, int) ([]registry.HubRepo, error)
+	// MiseLife asks endoflife.date about a mise tool's product and cycle.
+	MiseLife func(context.Context, string, string) (image.Life, error)
 }
 
 const Usage = `kho - one place for every package manager on your machine
@@ -69,7 +71,7 @@ const Usage = `kho - one place for every package manager on your machine
 usage:
   kho                                  open the TUI
   kho <folder>                         open the TUI on a folder, to read its project
-  kho check [--json] [--refresh] [--require-complete] [--require uv,npm]
+  kho check [--json] [--refresh] [--require-complete[=uv,npm]] [--require uv,npm]
                                        am I safe? inventory plus known advisories
   kho check --project [folder] [--prod-only] [--json] [--refresh] [--require-images]
                                        is this project safe? reads its lockfiles
@@ -239,8 +241,52 @@ func (env Env) secure(ctx context.Context, pkgs []provider.Package, refresh bool
 	if err := env.brew(ctx, pkgs, refresh); err != nil {
 		errs = append(errs, err)
 	}
+	if err := env.miseLife(ctx, pkgs); err != nil {
+		errs = append(errs, err)
+	}
 	if env.DBPath != "" {
 		env.DB.Save(env.DBPath)
+	}
+	return errors.Join(errs...)
+}
+
+// miseLife gives each mapped mise tool the endoflife.date line for its
+// installed cycle. An unmapped tool, or a cycle the page does not list, is
+// left without a Lifecycle and the report counts it as a gap.
+func (env Env) miseLife(ctx context.Context, pkgs []provider.Package) error {
+	if env.MiseLife == nil {
+		return nil
+	}
+	type cycleKey struct{ product, cycle string }
+	type answer struct {
+		life image.Life
+		err  error
+	}
+	answers := map[cycleKey]answer{}
+	var errs []error
+	for i := range pkgs {
+		p := &pkgs[i]
+		if p.Source != "mise" {
+			continue
+		}
+		product, cycle, ok := provider.MiseLifeTarget(*p)
+		if !ok {
+			continue
+		}
+		k := cycleKey{product, cycle}
+		a, done := answers[k]
+		if !done {
+			a.life, a.err = env.MiseLife(ctx, product, cycle)
+			answers[k] = a
+			if a.err != nil {
+				errs = append(errs, fmt.Errorf("mise lifecycle: %w", a.err))
+			}
+		}
+		if a.err != nil || !a.life.Found {
+			continue
+		}
+		p.Lifecycle = &provider.Lifecycle{EOL: a.life.EOL, Supported: a.life.Supported,
+			Ended: a.life.Ended || (!a.life.EOL.IsZero() && env.Now().After(a.life.EOL))}
 	}
 	return errors.Join(errs...)
 }
@@ -279,6 +325,7 @@ type Finding struct {
 	Source        string     `json:"source"`
 	Name          string     `json:"name"`
 	Version       string     `json:"version"`
+	Binaries      []string   `json:"binaries,omitempty"`
 	Latest        string     `json:"latest,omitempty"`
 	Status        string     `json:"status"`
 	Pinned        bool       `json:"pinned,omitempty"`
@@ -334,13 +381,29 @@ type Summary struct {
 	ImagesStale        int `json:"imagesStale,omitempty"`
 	ImagesEOL          int `json:"imagesEol,omitempty"`
 	ImagesGone         int `json:"imagesGone,omitempty"`
+	EOL                int `json:"eol,omitempty"`
+}
+
+type CoverageGap struct {
+	Count  int    `json:"count"`
+	Reason string `json:"reason"`
+}
+
+// Coverage is one source's tally: how many packages it has and how many of
+// them it can answer for. A gap is counted with the reason it could not be.
+type Coverage struct {
+	Source  string        `json:"source"`
+	Total   int           `json:"total"`
+	Checked int           `json:"checked"`
+	Gaps    []CoverageGap `json:"gaps,omitempty"`
 }
 
 // Safe is false when an installed package has a known advisory or a skill
-// failed an audit. Advisories in dependencies are listed for review but don't
-// decide Safe, since OSV matches them by module and the vulnerable code may
-// never run. Safe speaks only for what was checked: Skipped names the managers
-// this machine does not have, so a reader can see what the verdict does not cover.
+// failed an audit, or a package's release line is past its end of life.
+// Advisories in dependencies are listed for review but don't decide Safe,
+// since OSV matches them by module and the vulnerable code may never run. Safe
+// speaks only for what was checked: Skipped names the managers this machine
+// does not have, so a reader can see what the verdict does not cover.
 type Report struct {
 	Kho            string            `json:"kho"`
 	CheckedAt      time.Time         `json:"checkedAt"`
@@ -350,13 +413,23 @@ type Report struct {
 	VulnerableDeps []Finding         `json:"vulnerableDeps"`
 	RiskySkills    []RiskySkill      `json:"riskySkills"`
 	Outdated       []Outdated        `json:"outdated"`
+	EOL            []EndOfLife       `json:"eol,omitempty"`
 	NotCovered     []string          `json:"notCovered"`
+	Coverage       []Coverage        `json:"coverage"`
 	Skipped        map[string]string `json:"skipped,omitempty"`
 	Complete       bool              `json:"complete"`
 	Errors         map[string]string `json:"errors,omitempty"`
 	Project        *ProjectReport    `json:"project,omitempty"`
 	// kho reads image references and registry metadata, never their contents.
 	Images []image.Ref `json:"images,omitempty"`
+}
+
+type EndOfLife struct {
+	Source    string    `json:"source"`
+	Name      string    `json:"name"`
+	Version   string    `json:"version"`
+	EOL       time.Time `json:"eol,omitzero"`
+	Supported string    `json:"supported,omitempty"`
 }
 
 func advisories(advs []vuln.Advisory, version string) []Advisory {
@@ -374,7 +447,7 @@ func fixFor(advs []vuln.Advisory, version string) string {
 		if f == "" {
 			return ""
 		}
-		if vuln.Compare(f, best) > 0 {
+		if vuln.CompareFor(a.Ecosystem, f, best) > 0 {
 			best = f
 		}
 	}
@@ -383,7 +456,7 @@ func fixFor(advs []vuln.Advisory, version string) string {
 
 func (env Env) finding(p provider.Package, advs []vuln.Advisory) Finding {
 	f := Finding{Source: p.Source, Name: p.Name, Version: p.Version, Latest: p.Latest, Status: "vulnerable",
-		Pinned: p.Pinned, Lockfile: p.Lockfile, Dev: p.Dev, Via: p.Via, Advisories: advisories(advs, p.Version)}
+		Binaries: p.Binaries, Pinned: p.Pinned, Lockfile: p.Lockfile, Dev: p.Dev, Via: p.Via, Advisories: advisories(advs, p.Version)}
 	f.FixedIn = fixFor(advs, p.Version)
 	if p.Lockfile != "" {
 		// kho never changes a project, so the fix is the project's own command.
@@ -424,14 +497,23 @@ func (env Env) finding(p provider.Package, advs []vuln.Advisory) Finding {
 
 func (env Env) report(pkgs []provider.Package, errs map[string]string) Report {
 	r := Report{Kho: env.Version, CheckedAt: env.Now(), Errors: errs, Skipped: env.Skipped,
-		Vulnerable: []Finding{}, VulnerableDeps: []Finding{}, RiskySkills: []RiskySkill{}, Outdated: []Outdated{}, NotCovered: []string{}}
-	covered := map[string]bool{}
-	brewSeen := false
-	notCovered := func(what string) {
-		if !slices.Contains(r.NotCovered, what) {
-			r.NotCovered = append(r.NotCovered, what)
+		Vulnerable: []Finding{}, VulnerableDeps: []Finding{}, RiskySkills: []RiskySkill{}, Outdated: []Outdated{},
+		NotCovered: []string{}, Coverage: []Coverage{}}
+	tally := map[string]*coverageTally{}
+	count := func(p provider.Package, reason string) {
+		t := tally[p.Source]
+		if t == nil {
+			t = &coverageTally{gaps: map[string]int{}}
+			tally[p.Source] = t
+		}
+		t.total++
+		if reason == "" {
+			t.checked++
+		} else {
+			t.gaps[reason]++
 		}
 	}
+	brewSeen := false
 	for _, p := range pkgs {
 		r.Summary.Packages++
 		if p.Pinned {
@@ -441,11 +523,15 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string) Report {
 			r.Summary.Outdated++
 			r.Outdated = append(r.Outdated, Outdated{p.Source, p.Name, p.Version, p.Latest, p.Pinned})
 		}
+		if p.Lifecycle != nil && p.Lifecycle.Ended {
+			r.EOL = append(r.EOL, EndOfLife{Source: p.Source, Name: p.Name, Version: p.Version,
+				EOL: p.Lifecycle.EOL, Supported: p.Lifecycle.Supported})
+		}
 		q, osv := provider.Query(p)
 		bq, brew := provider.BrewQuery(p)
 		switch {
 		case osv:
-			covered[p.Source] = true
+			count(p, "")
 			if advs := env.DB.For(q); len(advs) > 0 {
 				r.Vulnerable = append(r.Vulnerable, env.finding(p, advs))
 			}
@@ -456,12 +542,15 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string) Report {
 			}
 		case p.Source == "skills":
 			// skills.sh answers for skills, not OSV.
-		default:
-			if why := provider.Coverage(p); why != "" {
-				notCovered(p.Source + " (" + why + ")")
+			count(p, "")
+		case p.Source == "mise":
+			if p.Lifecycle != nil {
+				count(p, "")
 			} else {
-				notCovered(p.Source)
+				count(p, miseGapReason(p))
 			}
+		default:
+			count(p, gapReason(p))
 		}
 		depHit := false
 		for _, d := range p.Deps {
@@ -480,31 +569,154 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string) Report {
 			r.RiskySkills = append(r.RiskySkills, RiskySkill{p.Name, p.Repo, a.Gen, a.Socket, a.Snyk, vuln.SkillPage(p.Repo, p.Name)})
 		}
 	}
-	if brewSeen {
+	brewTotal := 0
+	for _, p := range pkgs {
+		if p.Source == "brew" {
+			brewTotal++
+		}
+	}
+	if brewTotal > 0 {
 		switch note := env.DB.BrewNote(); {
 		case note != "":
-			notCovered("brew (" + note + ")")
+			for _, p := range pkgs {
+				if p.Source == "brew" {
+					count(p, note)
+				}
+			}
 		case !env.DB.BrewScanned():
-			notCovered("brew")
+			for _, p := range pkgs {
+				if p.Source == "brew" {
+					count(p, brewNotScanned)
+				}
+			}
 		default:
 			for _, p := range pkgs {
 				if p.Source != "brew" {
 					continue
 				}
 				if why := env.DB.BrewSkip(p.Name); why != "" {
-					notCovered("brew/" + p.Name + " (" + why + ")")
+					count(p, why)
+				} else {
+					count(p, "")
 				}
 			}
 		}
 	}
-	r.NotCovered = slices.DeleteFunc(r.NotCovered, func(s string) bool { return covered[s] })
+	for _, source := range slices.Sorted(maps.Keys(tally)) {
+		r.Coverage = append(r.Coverage, tally[source].coverage(source))
+	}
+	r.NotCovered = coverageText(r.Coverage)
 	r.Summary.Vulnerable, r.Summary.RiskySkills = len(r.Vulnerable), len(r.RiskySkills)
-	r.Safe = len(r.Vulnerable) == 0 && len(r.RiskySkills) == 0
-	// Complete is false when a manager was skipped, a source failed, or
-	// Homebrew could not check every installed formula, so a script can tell a
-	// full scan from one that only read part of the machine.
-	r.Complete = len(r.Skipped) == 0 && len(r.Errors) == 0 && (!brewSeen || env.DB.BrewComplete())
+	r.Summary.EOL = len(r.EOL)
+	r.Safe = len(r.Vulnerable) == 0 && len(r.RiskySkills) == 0 && len(r.EOL) == 0
+	r.Complete = len(r.Skipped) == 0 && len(r.Errors) == 0 && coverageComplete(r.Coverage) &&
+		(!brewSeen || env.DB.BrewComplete())
 	return r
+}
+
+type coverageTally struct {
+	total, checked int
+	gaps           map[string]int
+}
+
+func (t *coverageTally) coverage(source string) Coverage {
+	c := Coverage{Source: source, Total: t.total, Checked: t.checked}
+	for reason, count := range t.gaps {
+		c.Gaps = append(c.Gaps, CoverageGap{Count: count, Reason: reason})
+	}
+	slices.SortFunc(c.Gaps, func(a, b CoverageGap) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.Reason, b.Reason))
+	})
+	return c
+}
+
+const brewNotScanned = "Homebrew's scan did not run"
+
+func gapReason(p provider.Package) string {
+	if why := provider.Coverage(p); why != "" {
+		return why
+	}
+	if provider.Ecosystem(p) == "" {
+		return "OSV has no data for " + p.Source
+	}
+	if !provider.Released(p.Version) {
+		return "no released version to check"
+	}
+	return "no OSV query for this version"
+}
+
+func miseGapReason(p provider.Package) string {
+	if _, _, ok := provider.MiseLifeTarget(p); !ok {
+		return "endoflife.date has no lifecycle for this tool"
+	}
+	return "endoflife.date has no lifecycle for this release"
+}
+
+func coverageComplete(coverage []Coverage) bool {
+	for _, c := range coverage {
+		if c.Checked < c.Total {
+			return false
+		}
+	}
+	return true
+}
+
+func coverageText(coverage []Coverage) []string {
+	out := []string{}
+	for _, c := range coverage {
+		for _, g := range c.Gaps {
+			out = append(out, fmt.Sprintf("%s: %d of %s not covered (%s)", c.Source, g.Count, plural(c.Total, "package"), g.Reason))
+		}
+	}
+	return out
+}
+
+// parseRequireComplete reads --require-complete. The bare flag is "all", a
+// comma list names the sources to require, and "false" keeps the old off.
+func parseRequireComplete(v string) (on, all bool, sources []string) {
+	switch v {
+	case "", "false":
+		return false, false, nil
+	case "true", "all":
+		return true, true, nil
+	}
+	for _, name := range strings.Split(v, ",") {
+		name = strings.TrimSpace(name)
+		if name != "" && !slices.Contains(sources, name) {
+			sources = append(sources, name)
+		}
+	}
+	if len(sources) == 0 {
+		return false, false, nil
+	}
+	return true, false, sources
+}
+
+// incompleteFor answers the scoped --require-complete: the gaps and failures
+// that can leave any of the named sources short.
+func incompleteFor(r Report, sources []string) []string {
+	wanted := map[string]bool{}
+	for _, name := range sources {
+		wanted[name] = true
+	}
+	var out []string
+	for _, src := range slices.Sorted(maps.Keys(r.Skipped)) {
+		if wanted[src] {
+			out = append(out, src+" ("+r.Skipped[src]+")")
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(r.Errors)) {
+		base := strings.TrimSuffix(key, " latest")
+		if key == "security" || wanted[base] {
+			out = append(out, key+" failed: "+r.Errors[key])
+		}
+	}
+	for _, c := range r.Coverage {
+		if wanted[c.Source] && c.Checked < c.Total {
+			out = append(out, coverageText([]Coverage{c})...)
+		}
+	}
+	return out
 }
 
 func (env Env) coverage(p provider.Package) string {
@@ -523,6 +735,19 @@ func (env Env) printJSON(v any) {
 	enc.Encode(v)
 }
 
+// completeFlag makes --require-complete work bare and with =sources. The flag
+// package only takes a value for a bool flag when its Value says it is one.
+type completeFlag struct {
+	value string
+}
+
+func (c *completeFlag) String() string { return c.value }
+func (c *completeFlag) Set(v string) error {
+	c.value = v
+	return nil
+}
+func (c *completeFlag) IsBoolFlag() bool { return true }
+
 func (env Env) check(args []string) int {
 	fs := env.flags("check")
 	asJSON := fs.Bool("json", false, "print the report as JSON")
@@ -532,26 +757,45 @@ func (env Env) check(args []string) int {
 	// A script that branches on the exit code cannot tell a clean scan from a
 	// partial one, so it can name the managers it depends on, or ask for a full
 	// scan, and get a failure when that did not happen.
-	requireComplete := fs.Bool("require-complete", false, "fail when a manager or source could not be read")
+	requireComplete := &completeFlag{}
+	fs.Var(requireComplete, "require-complete", "fail when a manager or source could not be read; add =uv,npm for named sources")
 	require := fs.String("require", "", "comma separated sources that must be readable, like uv,npm")
 	requireImages := fs.Bool("require-images", false, "with --project, also fail on a stale image, and on an image kho could not read")
 	rest, err := parse(fs, args)
 	if err != nil {
 		return ExitUsage
 	}
+	completeOn, completeAll, completeSources := parseRequireComplete(requireComplete.value)
 	if *inProject {
 		if *require != "" {
 			fmt.Fprintln(env.Err, "--require names machine package managers; with --project, use --require-complete")
 			return ExitUsage
 		}
-		return env.checkProject(rest, *refresh, *prodOnly, *asJSON, *requireComplete, *requireImages)
+		if len(completeSources) > 0 {
+			fmt.Fprintln(env.Err, "--require-complete takes a source list only for a machine check")
+			return ExitUsage
+		}
+		return env.checkProject(rest, *refresh, *prodOnly, *asJSON, completeOn, *requireImages)
 	}
 	required, unknown := splitSources(*require)
 	if len(unknown) > 0 {
 		fmt.Fprintf(env.Err, "unknown source in --require: %s\n", strings.Join(unknown, ", "))
 		return ExitUsage
 	}
+	var unknownComplete []string
+	for _, name := range completeSources {
+		if !provider.IsSource(name) && !slices.Contains(unknownComplete, name) {
+			unknownComplete = append(unknownComplete, name)
+		}
+	}
+	if len(unknownComplete) > 0 {
+		fmt.Fprintf(env.Err, "unknown source in --require-complete: %s\n", strings.Join(unknownComplete, ", "))
+		return ExitUsage
+	}
 	ctx := context.Background()
+	if *refresh && env.RefreshImages != nil {
+		env.RefreshImages()
+	}
 	pkgs, errs := env.inventory(ctx)
 	if err := env.secure(ctx, pkgs, *refresh); err != nil {
 		errs["security"] = err.Error()
@@ -563,14 +807,27 @@ func (env Env) check(args []string) int {
 		env.printReport(r)
 	}
 	missingRequired := unreadable(r, required)
-	partial := len(missingRequired) > 0 || (*requireComplete && !r.Complete)
+	var completeMissing []string
+	if completeOn {
+		if completeAll {
+			if !r.Complete {
+				completeMissing = []string{whyIncomplete(r)}
+			}
+		} else {
+			completeMissing = incompleteFor(r, completeSources)
+		}
+	}
+	partial := len(missingRequired) > 0 || len(completeMissing) > 0
 	if partial {
 		// Say what was not read even when the scan is also at risk, so a partial
 		// answer never looks like a complete one.
-		if len(missingRequired) > 0 {
+		switch {
+		case len(missingRequired) > 0:
 			fmt.Fprintf(env.Err, "scan was not complete for %s\n", strings.Join(missingRequired, ", "))
-		} else {
+		case completeAll:
 			fmt.Fprintf(env.Err, "scan was not complete: %s\n", whyIncomplete(r))
+		default:
+			fmt.Fprintf(env.Err, "scan was not complete for %s: %s\n", strings.Join(completeSources, ", "), strings.Join(completeMissing, ", "))
 		}
 	}
 	if !r.Safe {
@@ -705,7 +962,8 @@ func (env Env) checkProject(args []string, refresh, prodOnly, asJSON, requireCom
 		unread = append(unread, "no lockfiles found in "+scan.Root)
 		r.NotCovered = append(r.NotCovered, unread[len(unread)-1])
 	}
-	r.Complete = len(errs) == 0 && len(unread) == 0 && !(requireImages && imageIncomplete)
+	r.Complete = len(errs) == 0 && len(unread) == 0 && coverageComplete(r.Coverage) &&
+		!(requireImages && imageIncomplete)
 	if asJSON {
 		env.printJSON(r)
 	} else {
@@ -725,6 +983,7 @@ func (env Env) checkProject(args []string, refresh, prodOnly, asJSON, requireCom
 
 func whyProjectIncomplete(r Report, unread []string) string {
 	reasons := slices.Clone(unread)
+	reasons = append(reasons, coverageText(r.Coverage)...)
 	for _, src := range slices.Sorted(maps.Keys(r.Errors)) {
 		reasons = append(reasons, src+": "+r.Errors[src])
 	}
@@ -773,23 +1032,7 @@ func whyIncomplete(r Report) string {
 	for _, src := range slices.Sorted(maps.Keys(r.Errors)) {
 		reasons = append(reasons, src+" failed: "+r.Errors[src])
 	}
-	if len(reasons) == 0 {
-		reasons = append(reasons, r.NotCovered...)
-	} else {
-		// A skipped manager should not hide the formulae Homebrew could not
-		// check, so name the coverage gaps too, with the formulae counted.
-		brew := 0
-		for _, n := range r.NotCovered {
-			if strings.HasPrefix(n, "brew/") {
-				brew++
-				continue
-			}
-			reasons = append(reasons, n)
-		}
-		if brew > 0 {
-			reasons = append(reasons, fmt.Sprintf("brew (%s not covered)", plural(brew, "formula")))
-		}
-	}
+	reasons = append(reasons, r.NotCovered...)
 	if len(reasons) == 0 {
 		return "nothing to read"
 	}
@@ -807,6 +1050,15 @@ func (env Env) printReport(r Report) {
 		verdict = "⚠ at risk: " + plural(r.Summary.Vulnerable, "vulnerable package") + ", " + plural(r.Summary.RiskySkills, "risky skill")
 		if r.Project != nil {
 			verdict = "⚠ at risk: " + plural(r.Summary.Vulnerable, "vulnerable package")
+		}
+		if r.Summary.EOL > 0 {
+			verdict = "⚠ at risk: " + plural(r.Summary.EOL, "package") + " past its line"
+			if r.Summary.Vulnerable > 0 {
+				verdict += ", " + plural(r.Summary.Vulnerable, "vulnerable package")
+			}
+			if r.Summary.RiskySkills > 0 {
+				verdict += ", " + plural(r.Summary.RiskySkills, "risky skill")
+			}
 		}
 		if r.Summary.ImagesEOL > 0 || r.Summary.ImagesGone > 0 {
 			var why []string
@@ -844,6 +1096,16 @@ func (env Env) printReport(r Report) {
 	for _, s := range r.RiskySkills {
 		fmt.Fprintf(w, "\nskill %s (%s): Gen %s, Socket %s, Snyk %s\n  report: %s\n", s.Name, s.Repo, s.Gen, s.Socket, s.Snyk, s.Report)
 	}
+	for _, e := range r.EOL {
+		line := fmt.Sprintf("\n%s/%s %s is past its line", e.Source, e.Name, e.Version)
+		if !e.EOL.IsZero() {
+			line += ", since " + e.EOL.Format("2006-01-02")
+		}
+		if e.Supported != "" {
+			line += "; a supported line is " + e.Supported
+		}
+		fmt.Fprintln(w, line)
+	}
 	if len(r.Images) > 0 {
 		fmt.Fprintf(w, "\n%d images · %d stale · %d past their line · %d gone\n", len(r.Images), r.Summary.ImagesStale, r.Summary.ImagesEOL, r.Summary.ImagesGone)
 		for _, img := range r.Images {
@@ -859,7 +1121,11 @@ func (env Env) printReport(r Report) {
 				fmt.Fprintf(w, "    chosen at build time by %s, so kho cannot say which image this is\n", img.Via)
 			}
 			if img.State == image.EOL {
-				fmt.Fprintf(w, "    %s stopped getting fixes on %s\n", img.Repo, img.EOL.Format("2006-01-02"))
+				if img.EOL.IsZero() {
+					fmt.Fprintf(w, "    %s is past its end of life\n", img.Repo)
+				} else {
+					fmt.Fprintf(w, "    %s stopped getting fixes on %s\n", img.Repo, img.EOL.Format("2006-01-02"))
+				}
 			}
 		}
 	}
@@ -969,8 +1235,10 @@ func (env Env) show(args []string) int {
 		fmt.Fprintln(env.Err, err)
 		return ExitError
 	}
-	env.secure(ctx, []provider.Package{p}, false)
-	r := env.report([]provider.Package{p}, nil)
+	one := []provider.Package{p}
+	env.secure(ctx, one, false)
+	p = one[0]
+	r := env.report(one, nil)
 	d := Detail{Package: p, Advisories: []Advisory{}, VulnerableDeps: r.VulnerableDeps}
 	if len(r.Vulnerable) > 0 {
 		d.Advisories, d.Fix = r.Vulnerable[0].Advisories, r.Vulnerable[0].Fix

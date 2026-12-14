@@ -627,7 +627,7 @@ func TestInstallNew(t *testing.T) {
 			id:   "an unknown source is an error",
 			args: []string{"install", "frobnicate/widget@latest"},
 			code: ExitError,
-			err:  "\"frobnicate\" is not a source kho knows; try brew, cask, npm, composer, pipx, uv, mise, go or skills\n",
+			err:  "\"frobnicate\" is not a source kho knows; try brew, cask, npm, composer, pipx, uv, mise, go, skills, dpkg or dnf\n",
 		},
 		{
 			id:   "a ref with no source still names the shape",

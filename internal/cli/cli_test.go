@@ -128,7 +128,8 @@ func TestCheck(t *testing.T) {
 			return r.Safe && r.Summary.WithVulnerableDeps == 1 && r.VulnerableDeps[0].Dependency == "example.org/net@v0.50.0" && r.VulnerableDeps[0].FixedIn == "0.60.0"
 		}},
 		{"brew is reported as not covered", nil, nil, ExitOK, func(r Report) bool {
-			return len(r.NotCovered) == 1 && r.NotCovered[0] == "brew"
+			return len(r.NotCovered) == 1 && r.NotCovered[0] == "brew: 1 of 1 package not covered (Homebrew's scan did not run)" &&
+				len(r.Coverage) == 4 && r.Coverage[0].Source == "brew" && r.Coverage[0].Checked == 0 && r.Coverage[0].Gaps[0].Count == 1
 		}},
 	}
 	for _, tt := range tests {
@@ -972,7 +973,7 @@ func TestCheckBrewScan(t *testing.T) {
 			result: vuln.BrewResult{Checked: 2, Complete: false, Skipped: []string{"bramble"}},
 			scanOK: true, code: ExitOK,
 			check: func(r Report) bool {
-				return r.Safe && !r.Complete && slices.Contains(r.NotCovered, "brew/bramble (Homebrew found no source it could match)")
+				return r.Safe && !r.Complete && slices.Contains(r.NotCovered, "brew: 1 of 2 packages not covered (Homebrew found no source it could match)")
 			},
 		},
 		{
@@ -981,7 +982,7 @@ func TestCheckBrewScan(t *testing.T) {
 				Findings: []vuln.BrewFinding{{Formula: "anvil", Version: "1.2.3", Advisories: []vuln.Advisory{fixed}}}},
 			scanOK: true, code: ExitOK,
 			check: func(r Report) bool {
-				return r.Safe && slices.Contains(r.NotCovered, "brew/anvil (from an untrusted tap)")
+				return r.Safe && slices.Contains(r.NotCovered, "brew: 1 of 1 package not covered (from an untrusted tap)")
 			},
 		},
 		{
@@ -989,7 +990,7 @@ func TestCheckBrewScan(t *testing.T) {
 			err: provider.ErrBrewVulnsUnsupported, code: ExitOK,
 			check: func(r Report) bool {
 				return r.Safe && !r.Complete && len(r.Errors) == 0 &&
-					slices.Contains(r.NotCovered, "brew ("+provider.ErrBrewVulnsUnsupported.Error()+")")
+					slices.Contains(r.NotCovered, "brew: 1 of 1 package not covered ("+provider.ErrBrewVulnsUnsupported.Error()+")")
 			},
 		},
 		{
@@ -997,7 +998,8 @@ func TestCheckBrewScan(t *testing.T) {
 			result: vuln.BrewResult{Checked: 1, Complete: true},
 			scanOK: true, code: ExitOK,
 			check: func(r Report) bool {
-				return r.Safe && r.Complete && slices.Contains(r.NotCovered, "cask (Homebrew scans formulae, not casks)")
+				return r.Safe && !r.Complete && slices.Contains(r.NotCovered, "cask: 1 of 1 package not covered (Homebrew scans formulae, not casks)") &&
+					slices.ContainsFunc(r.Coverage, func(c Coverage) bool { return c.Source == "cask" && c.Checked == 0 && c.Total == 1 })
 			},
 		},
 	}
@@ -1091,7 +1093,7 @@ func TestRequireCompleteNamesHomebrewCoverage(t *testing.T) {
 	if code := Main(env, []string{"check", "--require-complete"}); code != ExitIncomplete {
 		t.Fatalf("exit %d, want %d", code, ExitIncomplete)
 	}
-	for _, want := range []string{"uv (uv not on PATH)", "brew (1 formula not covered)"} {
+	for _, want := range []string{"uv (uv not on PATH)", "brew: 1 of 1 package not covered (Homebrew found no source it could match)"} {
 		if !strings.Contains(errOut.String(), want) {
 			t.Errorf("stderr lacks %q:\n%s", want, errOut.String())
 		}

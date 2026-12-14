@@ -441,7 +441,7 @@ func fixFor(advs []vuln.Advisory, version string) string {
 		if f == "" {
 			return ""
 		}
-		if vuln.Compare(f, best) > 0 {
+		if vuln.CompareFor(a.Ecosystem, f, best) > 0 {
 			best = f
 		}
 	}

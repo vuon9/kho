@@ -9,6 +9,9 @@ import (
 
 // OSV has no database for Homebrew formulae, mise tools or skills.
 func Ecosystem(p Package) string {
+	if p.OSVEcosystem != "" {
+		return p.OSVEcosystem
+	}
 	switch p.Source {
 	case "npm":
 		return vuln.NPM
@@ -66,6 +69,15 @@ func BrewQueries(pkgs []Package) []vuln.Query {
 func Coverage(p Package) string {
 	if p.Source == "cask" {
 		return "Homebrew scans formulae, not casks"
+	}
+	if p.Source == "dpkg" && p.OSVEcosystem == "" {
+		return "OSV has no ecosystem for this distribution release"
+	}
+	if p.Source == "dnf" {
+		if hostOS().ID == "fedora" {
+			return "OSV has no Fedora ecosystem"
+		}
+		return "OSV has no ecosystem for this distribution release"
 	}
 	return ""
 }

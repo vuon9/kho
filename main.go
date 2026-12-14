@@ -80,6 +80,7 @@ func main() {
 		InspectImages: func(ctx context.Context, refs []image.Ref, local []image.LocalImage, asked bool) []image.Ref {
 			return image.Inspect(ctx, refs, local, asked, registries, time.Now())
 		},
+		MiseLife:      registries.LifeFor,
 		RefreshImages: func() { registries.NoCache = true },
 		SearchHub:     registries.SearchHub,
 		// An install's own output goes to stderr, so stdout stays JSON.

@@ -25,11 +25,17 @@ type DB struct {
 const MaxAge = 12 * time.Hour
 
 // Bump format whenever what kho stores changes, so an older cache is dropped, not misread.
-const format = 4
+const format = 5
 
 // stored is format's JSON shape. formats keeps a checksum of stored per format: add a
 // line for each new format, never edit an old one. TestStoredShapeMatchesFormat checks both.
 var stored = []string{
+	"advisories.*.affected[].ecosystem string",
+	"advisories.*.affected[].package string",
+	"advisories.*.affected[].ranges[].fixed string",
+	"advisories.*.affected[].ranges[].introduced string",
+	"advisories.*.affected[].ranges[].last_affected string",
+	"advisories.*.affected[].versions[] string",
 	"advisories.*.aliases[] string",
 	"advisories.*.details string",
 	"advisories.*.id string",
@@ -61,6 +67,7 @@ var stored = []string{
 var formats = map[int]string{
 	3: "21601456804166155faf4d9de5de86a90d6f46b0ca8f263fe6a214cf176ee11c",
 	4: "ea4648fa7adbecb99299174bafb87274fbf1088eda90509b8c7fd62cab810df8",
+	5: "f97225412b062962fe195c796595ff90c17d8dbff65c86cc60b68e3485fab6fd",
 }
 
 func NewDB() *DB {
@@ -173,7 +180,9 @@ func (db *DB) For(q Query) []Advisory {
 	var advs []Advisory
 	for _, id := range db.Hits[q.Key()] {
 		if a, ok := db.Advisories[id]; ok {
-			advs = append(advs, a)
+			if scoped, ok := a.For(q.Ecosystem, q.Name); ok {
+				advs = append(advs, scoped)
+			}
 		}
 	}
 	return Dedupe(advs)
@@ -200,7 +209,9 @@ func (db *DB) Known(ecosystem, name string) []Advisory {
 	var advs []Advisory
 	for _, id := range db.History[historyKey(ecosystem, name)] {
 		if a, ok := db.Advisories[id]; ok {
-			advs = append(advs, a)
+			if scoped, ok := a.For(ecosystem, name); ok {
+				advs = append(advs, scoped)
+			}
 		}
 	}
 	return Dedupe(advs)

@@ -26,6 +26,9 @@ type entry struct {
 	At     time.Time    `json:"at"`
 }
 
+// Bump when entry or Life changes shape, so an old file is dropped.
+const cacheFormat = 2
+
 func Path() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {
@@ -51,9 +54,13 @@ func (c *Cache) load() {
 		return
 	}
 	var stored struct {
+		Format  int              `json:"format"`
 		Entries map[string]entry `json:"entries"`
 	}
 	if err := json.Unmarshal(data, &stored); err != nil {
+		return
+	}
+	if stored.Format != cacheFormat {
 		return
 	}
 	for k, v := range stored.Entries {
@@ -107,8 +114,9 @@ func (c *Cache) Save() error {
 		}
 	}
 	data, err := json.MarshalIndent(struct {
+		Format  int              `json:"format"`
 		Entries map[string]entry `json:"entries"`
-	}{fresh}, "", "  ")
+	}{cacheFormat, fresh}, "", "  ")
 	if err != nil {
 		return err
 	}

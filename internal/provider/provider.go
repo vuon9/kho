@@ -32,6 +32,21 @@ type Package struct {
 	Dev      bool   `json:"dev,omitempty"`
 	// Via starts with the direct package.
 	Via []string `json:"via,omitempty"`
+	// Binaries are the installed binary packages that come from this source
+	// package. Only system providers group packages this way.
+	Binaries []string `json:"binaries,omitempty"`
+	// OSVEcosystem is the release-scoped OSV ecosystem for a system package,
+	// as in Debian:12. Other sources use Ecosystem's switch.
+	OSVEcosystem string `json:"-"`
+	// Lifecycle is the release line endoflife.date gave for this package.
+	// A nil value means no line was found, never that the line is supported.
+	Lifecycle *Lifecycle `json:"lifecycle,omitempty"`
+}
+
+type Lifecycle struct {
+	EOL       time.Time `json:"eol,omitzero"`
+	Ended     bool      `json:"ended,omitempty"`
+	Supported string    `json:"supported,omitempty"`
 }
 
 type Dep struct {
@@ -69,7 +84,7 @@ func ProviderOf(p Package) string {
 }
 
 func All() []Provider {
-	return []Provider{Brew{}, Npm{}, Composer{}, Pipx{}, Uv{}, GoBin{}, Mise{}, Skills{}}
+	return []Provider{Brew{}, Npm{}, Composer{}, Pipx{}, Uv{}, GoBin{}, Mise{}, Skills{}, Dpkg{}, Dnf{}}
 }
 
 // A provider that is left out of a scan reads as "nothing installed", which hides the packages it would have
@@ -77,6 +92,9 @@ func All() []Provider {
 func Detect() (ready []Provider, skipped map[string]string) {
 	skipped = map[string]string{}
 	for _, p := range All() {
+		if a, ok := p.(interface{ Applies() bool }); ok && !a.Applies() {
+			continue
+		}
 		if why := p.Missing(); why != "" {
 			skipped[p.Name()] = why
 		} else {

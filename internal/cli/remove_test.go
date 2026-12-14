@@ -117,7 +117,7 @@ func TestRemove(t *testing.T) {
 		{id: "a bare json is a positional argument, not the flag", args: []string{"remove", "json", "extra"}, code: ExitUsage, err: "usage: kho remove <source>/<name> [--yes] [--force] [--json]"},
 		{id: "a dependency warns that the manager may refuse", args: []string{"remove", "brew/mist"}, code: ExitOK, out: "would run: brew uninstall mist\nadd --yes to run it", err: "note: mist is installed as another package's dependency; the manager may refuse, and --force goes ahead anyway"},
 		{id: "a dependency with --force says what breaks", args: []string{"remove", "brew/mist", "--force"}, code: ExitOK, out: "would run: brew uninstall --ignore-dependencies mist\nadd --yes to run it", err: "note: mist is installed as another package's dependency; removing it leaves that package broken until it is installed again"},
-		{id: "a source kho does not know is a usage error", args: []string{"remove", "frob/widget"}, code: ExitUsage, err: `"frob" is not a source kho knows; try brew, cask, npm, composer, pipx, uv, mise, go or skills`},
+		{id: "a source kho does not know is a usage error", args: []string{"remove", "frob/widget"}, code: ExitUsage, err: `"frob" is not a source kho knows; try brew, cask, npm, composer, pipx, uv, mise, go, skills, dpkg or dnf`},
 		{id: "a name installed under another manager is named", args: []string{"remove", "brew/focusbar"}, code: ExitUsage, err: "focusbar is installed as cask/focusbar, not brew/focusbar"},
 	}
 	for _, tt := range tests {
@@ -181,7 +181,7 @@ func TestRemoveJSON(t *testing.T) {
 		{"a miss answers in JSON too", []string{"remove", "pipx/nope", "--json"}, nil, ExitError,
 			RemoveResult{Package: "pipx/nope", Error: "pipx/nope is not installed"}},
 		{"a usage mistake answers in JSON too", []string{"remove", "frob/widget", "--json"}, nil, ExitUsage,
-			RemoveResult{Package: "frob/widget", Error: `"frob" is not a source kho knows; try brew, cask, npm, composer, pipx, uv, mise, go or skills`}},
+			RemoveResult{Package: "frob/widget", Error: `"frob" is not a source kho knows; try brew, cask, npm, composer, pipx, uv, mise, go, skills, dpkg or dnf`}},
 		{"bad arguments answer in JSON too", []string{"remove", "--json"}, nil, ExitUsage,
 			RemoveResult{Error: "usage: kho remove <source>/<name> [--yes] [--force] [--json]"}},
 		{"an unknown flag answers in JSON too", []string{"remove", "pipx/bramble", "--dry-run", "--json"}, nil, ExitUsage,

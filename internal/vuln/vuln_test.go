@@ -102,9 +102,75 @@ func TestAdvisoryFromOSV(t *testing.T) {
 	}
 	want := Advisory{ID: "GHSA-test-0001-0001", Aliases: []string{"CVE-0000-00001", "PYSEC-0000-1"}, Summary: "Bramble vulnerable to ReDoS",
 		Severity: "MODERATE", Published: time.Date(2024, 3, 19, 6, 30, 52, 0, time.UTC), Package: "bramble",
-		Ranges: []Range{{Introduced: "0"}, {Fixed: "24.3.0"}}, Versions: []string{"22.12.0"}}
+		Ranges: []Range{{Introduced: "0"}, {Fixed: "24.3.0"}}, Versions: []string{"22.12.0"},
+		Affected: []Affected{{Ecosystem: "PyPI", Package: "bramble",
+			Ranges: []Range{{Introduced: "0"}, {Fixed: "24.3.0"}}, Versions: []string{"22.12.0"}}}}
 	if got := r.advisory(); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+func TestAdvisoryForScopesAffectedEntries(t *testing.T) {
+	var r osvRecord
+	err := json.Unmarshal([]byte(`{"id":"DEBIAN-CVE-0000-0001",
+		"affected":[
+			{"package":{"name":"anvil","ecosystem":"Debian:12"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"1.2.3-1~deb12u1"}]}]},
+			{"package":{"name":"anvil","ecosystem":"Debian:13"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"1.2.3-1"}]}]}]}`), &r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adv := r.advisory()
+	twelve, ok := adv.For("Debian:12", "anvil")
+	if !ok {
+		t.Fatal("Debian:12 did not find its affected entry")
+	}
+	if got := twelve.FixedAfter("1.2.2-1"); got != "1.2.3-1~deb12u1" {
+		t.Errorf("Debian:12 fixed in %q, want its own backport", got)
+	}
+	thirteen, ok := adv.For("Debian:13", "anvil")
+	if !ok {
+		t.Fatal("Debian:13 did not find its affected entry")
+	}
+	if got := thirteen.FixedAfter("1.2.2-1"); got != "1.2.3-1" {
+		t.Errorf("Debian:13 fixed in %q, want its own fix", got)
+	}
+	if _, ok := adv.For("Debian:12", "other"); ok {
+		t.Error("another package was given anvil's advisory")
+	}
+}
+
+func TestDBForScopesAffectedEntries(t *testing.T) {
+	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
+	adv := Advisory{ID: "DEBIAN-CVE-0000-0001", Affected: []Affected{
+		{Ecosystem: "Debian:12", Package: "anvil", Ranges: []Range{{Introduced: "0"}, {Fixed: "1.2.3-1~deb12u1"}}},
+		{Ecosystem: "Debian:13", Package: "anvil", Ranges: []Range{{Introduced: "0"}, {Fixed: "1.2.3-1"}}},
+	}}
+	old := Query{Ecosystem: "Debian:12", Name: "anvil", Version: "1.2.2-1"}
+	newer := Query{Ecosystem: "Debian:13", Name: "anvil", Version: "1.2.2-1"}
+	db := NewDB()
+	db.Merge(map[string][]string{old.Key(): {adv.ID}, newer.Key(): {adv.ID}}, map[string]Advisory{adv.ID: adv}, now)
+	twelve, thirteen := db.For(old), db.For(newer)
+	if len(twelve) != 1 || twelve[0].FixedAfter(old.Version) != "1.2.3-1~deb12u1" {
+		t.Errorf("Debian:12 got %+v", twelve)
+	}
+	if len(thirteen) != 1 || thirteen[0].FixedAfter(newer.Version) != "1.2.3-1" {
+		t.Errorf("Debian:13 got %+v", thirteen)
+	}
+}
+
+func TestDpkgScopedAdvisoryUsesDpkgOrdering(t *testing.T) {
+	adv := Advisory{ID: "DEBIAN-CVE-0000-0002", Affected: []Affected{
+		{Ecosystem: "Debian:12", Package: "anvil", Ranges: []Range{{Introduced: "0"}, {Fixed: "1.0-1"}}},
+	}}
+	scoped, ok := adv.For("Debian:12", "anvil")
+	if !ok {
+		t.Fatal("no matching affected entry")
+	}
+	if !scoped.Affects("1.0-1~bpo12+1") {
+		t.Error("a tilde backport is older than its fix under dpkg ordering")
+	}
+	if scoped.Affects("1.0-1") {
+		t.Error("the fixed version is affected")
 	}
 }
 

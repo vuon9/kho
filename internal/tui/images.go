@@ -1194,6 +1194,8 @@ func (m model) imageSecurityLines(r image.Ref, inner int) []line {
 		}
 		if !r.EOL.IsZero() {
 			lines = append(lines, plain(faint().Render(" the line itself ended "+r.EOL.Format("2006-01-02"))+", which a rebuild cannot fix")...)
+		} else if r.State == image.EOL {
+			lines = append(lines, plain(faint().Render(" the line itself ended, which a rebuild cannot fix"))...)
 		}
 		return lines
 	}

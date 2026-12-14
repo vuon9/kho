@@ -8,7 +8,7 @@ import (
 )
 
 // In the order a person is likely to look for them.
-var sources = []string{"brew", "cask", "npm", "composer", "pipx", "uv", "mise", "go", "skills"}
+var sources = []string{"brew", "cask", "npm", "composer", "pipx", "uv", "mise", "go", "skills", "dpkg", "dnf"}
 
 func IsSource(name string) bool {
 	return slices.Contains(sources, name)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,9 +19,19 @@ func (c *Client) lifeBase() string {
 	return LifeURL
 }
 
-// A product or cycle the lifecycle page does not know gets a zero Life, so nothing is claimed.
+type lifecycleCycle struct {
+	Cycle  string          `json:"cycle"`
+	EOL    json.RawMessage `json:"eol"`
+	Latest string          `json:"latest"`
+}
+
 func (c *Client) Life(ctx context.Context, r image.Ref) (image.Life, error) {
-	product, cycle := r.Product(), r.Cycle()
+	return c.LifeFor(ctx, r.Product(), r.Cycle())
+}
+
+// A product or cycle the lifecycle page does not know gets a zero Life, so
+// nothing is claimed.
+func (c *Client) LifeFor(ctx context.Context, product, cycle string) (image.Life, error) {
 	if product == "" || cycle == "" {
 		return image.Life{}, nil
 	}
@@ -43,11 +54,7 @@ func (c *Client) Life(ctx context.Context, r image.Ref) (image.Life, error) {
 	if resp.StatusCode != http.StatusOK {
 		return image.Life{}, fmt.Errorf("endoflife.date answered %d for %s", resp.StatusCode, product)
 	}
-	var cycles []struct {
-		Cycle  string          `json:"cycle"`
-		EOL    json.RawMessage `json:"eol"`
-		Latest string          `json:"latest"`
-	}
+	var cycles []lifecycleCycle
 	if err := json.NewDecoder(resp.Body).Decode(&cycles); err != nil {
 		return image.Life{}, err
 	}
@@ -57,9 +64,11 @@ func (c *Client) Life(ctx context.Context, r image.Ref) (image.Life, error) {
 			continue
 		}
 		life.Latest = c.Latest
-		life.EOL = parseEOL(c.EOL)
+		life.EOL, life.Ended = parseEOL(c.EOL)
+		life.Found = true
 		break
 	}
+	life.Supported = newestSupported(cycles, time.Now())
 	if c.Cache != nil {
 		c.Cache.PutLife(key, life)
 	}
@@ -67,15 +76,60 @@ func (c *Client) Life(ctx context.Context, r image.Ref) (image.Life, error) {
 }
 
 // endoflife.date writes eol as a date, or false while the line is still supported.
-func parseEOL(raw json.RawMessage) time.Time {
+func parseEOL(raw json.RawMessage) (time.Time, bool) {
 	s := strings.Trim(strings.TrimSpace(string(raw)), `"`)
-	if s == "" || s == "false" || s == "null" || s == "true" {
-		return time.Time{}
+	if s == "true" {
+		return time.Time{}, true
+	}
+	if s == "" || s == "false" || s == "null" {
+		return time.Time{}, false
 	}
 	for _, layout := range []string{"2006-01-02", "2006-01"} {
 		if t, err := time.Parse(layout, s); err == nil {
-			return t
+			return t, false
 		}
 	}
-	return time.Time{}
+	return time.Time{}, false
+}
+
+func newestSupported(cycles []lifecycleCycle, now time.Time) string {
+	best := ""
+	for _, c := range cycles {
+		eol, ended := parseEOL(c.EOL)
+		if ended || (!eol.IsZero() && !eol.After(now)) {
+			continue
+		}
+		if best == "" || cycleGreater(c.Cycle, best) {
+			best = c.Cycle
+		}
+	}
+	return best
+}
+
+func cycleGreater(a, b string) bool {
+	if a == b {
+		return false
+	}
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(as) || i < len(bs); i++ {
+		if i >= len(as) {
+			return false
+		}
+		if i >= len(bs) {
+			return true
+		}
+		if c := cyclePart(as[i], bs[i]); c != 0 {
+			return c > 0
+		}
+	}
+	return a > b
+}
+
+func cyclePart(a, b string) int {
+	an, aerr := strconv.Atoi(a)
+	bn, berr := strconv.Atoi(b)
+	if aerr == nil && berr == nil {
+		return an - bn
+	}
+	return strings.Compare(a, b)
 }

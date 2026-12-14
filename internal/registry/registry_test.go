@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -117,8 +118,30 @@ func TestLife(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !life.EOL.Equal(time.Date(2025, 10, 31, 0, 0, 0, 0, time.UTC)) || life.Latest != "3.9.23" {
+	if !life.EOL.Equal(time.Date(2025, 10, 31, 0, 0, 0, 0, time.UTC)) || life.Latest != "3.9.23" || !life.Found {
 		t.Errorf("life %+v", life)
+	}
+}
+
+func TestLifeEndsWithoutADateAndNamesASupportedLine(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"cycle":"3.12","eol":"2999-10-31","latest":"3.12.16"},{"cycle":"3.11","eol":true,"latest":"3.11.9"},{"cycle":"3.9","eol":"2000-10-31","latest":"3.9.23"}]`)
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), LifeBase: srv.URL}
+	life, err := c.LifeFor(context.Background(), "python", "3.11")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !life.Found || !life.Ended || !life.EOL.IsZero() || life.Latest != "3.11.9" || life.Supported != "3.12" {
+		t.Errorf("life %+v, want an ended line with 3.12 supported", life)
+	}
+	unknown, err := c.LifeFor(context.Background(), "python", "3.5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unknown.Found {
+		t.Errorf("a cycle the page does not list was found: %+v", unknown)
 	}
 }
 
@@ -142,6 +165,16 @@ func TestCacheRoundTrip(t *testing.T) {
 	expired := Open(path, 0)
 	if _, _, ok := expired.Get("docker.io/library/python:3.12-slim"); ok {
 		t.Error("a zero TTL should expire an entry")
+	}
+}
+
+func TestOldImageCacheIsDropped(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "images.json")
+	if err := os.WriteFile(path, []byte(`{"entries":{"life:python/3.12":{"life":{"Cycle":"3.12"},"at":"2026-11-03T12:00:00Z"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := Open(path, time.Hour).Get("life:python/3.12"); ok {
+		t.Error("a cache without the current format was kept")
 	}
 }
 
