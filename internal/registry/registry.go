@@ -67,6 +67,9 @@ func New(cachePath string) *Client {
 	}
 }
 
+// RefreshCache makes the next lookups skip the on-disk cache for this run.
+func (c *Client) RefreshCache() { c.NoCache = true }
+
 const manifestAccept = "application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json," +
 	"application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json"
 

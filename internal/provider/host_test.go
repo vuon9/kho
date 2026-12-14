@@ -67,9 +67,7 @@ func TestParseOSRelease(t *testing.T) {
 	}
 }
 
-func TestDnfAppliesOnlyOnDnf5Fedora(t *testing.T) {
-	original := hostOS
-	t.Cleanup(func() { hostOS = original })
+func TestDnf5IsOnlyOnFedora41AndLater(t *testing.T) {
 	tests := []struct {
 		id   string
 		host osRelease
@@ -82,9 +80,8 @@ func TestDnfAppliesOnlyOnDnf5Fedora(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {
-			hostOS = func() osRelease { return tt.host }
-			if got := (Dnf{}).Applies(); got != tt.want {
-				t.Errorf("Dnf.Applies() = %v, want %v", got, tt.want)
+			if got := dnf5(tt.host); got != tt.want {
+				t.Errorf("dnf5(%+v) = %v, want %v", tt.host, got, tt.want)
 			}
 		})
 	}

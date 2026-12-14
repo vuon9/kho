@@ -45,4 +45,7 @@ func TestParseDnfListRejectsGarbage(t *testing.T) {
 	if _, err := parseDnfList([]byte("not json")); err == nil || !strings.Contains(err.Error(), "dnf list") {
 		t.Errorf("err = %v, want a dnf list error", err)
 	}
+	if _, err := parseDnfList([]byte(`{"installierte_pakete":[]}`)); err == nil || !strings.Contains(err.Error(), "no installed_packages section") {
+		t.Errorf("err = %v, want a missing section error", err)
+	}
 }

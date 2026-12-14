@@ -9,16 +9,26 @@ import (
 
 type Dnf struct{}
 
-func (Dnf) Name() string    { return "dnf" }
-func (Dnf) Missing() string { return notOnPath("dnf") }
+func (Dnf) Name() string  { return "dnf" }
+func (Dnf) Applies() bool { return hostOS().family() == "dnf" }
+
+func (Dnf) Missing() string {
+	if why := notOnPath("dnf"); why != "" {
+		return why
+	}
+	if !dnf5(hostOS()) {
+		return "dnf5 is needed for dnf packages"
+	}
+	return ""
+}
 
 // Fedora 41 is the first release where dnf is dnf5. Older dnf has no --json
 // on list, and neither do the other rpm distributions that still ship dnf 4.
-func (Dnf) Applies() bool {
-	if hostOS().ID != "fedora" {
+func dnf5(o osRelease) bool {
+	if o.ID != "fedora" {
 		return false
 	}
-	n, err := strconv.Atoi(hostOS().VersionID)
+	n, err := strconv.Atoi(o.VersionID)
 	return err == nil && n >= 41
 }
 

@@ -1264,3 +1264,25 @@ func TestDetectOffersDpkgOnDebian(t *testing.T) {
 		t.Errorf("dnf is a gap on Debian: %v", skipped)
 	}
 }
+
+func TestDetectNamesAnUnsupportedDnfAsSkipped(t *testing.T) {
+	original := hostOS
+	t.Cleanup(func() { hostOS = original })
+	hostOS = func() osRelease { return osRelease{ID: "fedora", VersionID: "40"} }
+	bin, home := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", home)
+	t.Setenv("GOBIN", filepath.Join(home, "gobin"))
+	if err := os.WriteFile(filepath.Join(bin, "dnf"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ready, skipped := Detect()
+	for _, p := range ready {
+		if p.Name() == "dnf" {
+			t.Errorf("dnf 4 was offered as ready: %v", ready)
+		}
+	}
+	if skipped["dnf"] != "dnf5 is needed for dnf packages" {
+		t.Errorf("skipped dnf = %q", skipped["dnf"])
+	}
+}

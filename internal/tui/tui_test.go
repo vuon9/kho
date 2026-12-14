@@ -2320,7 +2320,7 @@ func TestRail(t *testing.T) {
 
 func TestHiddenDependencies(t *testing.T) {
 	m := loaded(t)
-	cobalt := provider.Package{Source: "brew", Name: "cobalt"}
+	cobalt := provider.Package{Source: "brew", Name: "cobalt", Version: "1.18.4"}
 	if slices.Contains(names(m), "cobalt") {
 		t.Fatal("a clean dependency shows with deps hidden")
 	}

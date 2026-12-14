@@ -34,6 +34,9 @@ func Run(log *history.Log, version, dir string, ask image.Asker) error {
 	}); ok {
 		m.miseLife = l.LifeForVersion
 	}
+	if r, ok := ask.(interface{ RefreshCache() }); ok {
+		m.refreshCache = r.RefreshCache
+	}
 	m.log, m.version, m.dir, m.imgAsk = log, version, dir, ask
 	// The docker row is part of the sidebar from the first frame, the way a
 	// provider's row is, and spins until its images are read.
@@ -228,15 +231,16 @@ type model struct {
 	links   []provider.SkillLink
 	linksOf string
 
-	db       *vuln.DB
-	dbPath   string
-	scanning int
-	secErr   error
-	miseLife func(context.Context, string, string) (image.Life, error)
-	advising map[string]bool
-	log      *history.Log
-	vulns    map[string][]vuln.Advisory
-	depVulns map[string][]depAdvisory
+	db           *vuln.DB
+	dbPath       string
+	scanning     int
+	secErr       error
+	miseLife     func(context.Context, string, string) (image.Life, error)
+	refreshCache func()
+	advising     map[string]bool
+	log          *history.Log
+	vulns        map[string][]vuln.Advisory
+	depVulns     map[string][]depAdvisory
 
 	focus int
 	tab   int
@@ -475,15 +479,16 @@ func (m model) provider(name string) provider.Provider {
 
 func pkgKey(p provider.Package) string {
 	// A lockfile can hold two versions of one package, and two lockfiles the
-	// same one, so a project package is known by all three.
+	// same one, so a project package is known by all three. A system source
+	// package can also be installed at two versions at once.
 	if p.Lockfile != "" {
 		return p.Lockfile + "\x00" + p.Name + "\x00" + p.Version
 	}
-	return p.Source + "\x00" + p.Name
+	return p.Source + "\x00" + p.Name + "\x00" + p.Version
 }
 
 func cacheKey(p provider.Package) string {
-	return pkgKey(p) + "\x00" + p.Version
+	return pkgKey(p)
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -675,6 +680,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.secErr = msg.err
 		}
 		if pkgs, ok := m.pkgs["mise"]; ok {
+			for i := range pkgs {
+				pkgs[i].Lifecycle = nil
+			}
 			for i := range pkgs {
 				if life, ok := msg.lives[cacheKey(pkgs[i])]; ok {
 					pkgs[i].Lifecycle = life
@@ -1199,7 +1207,10 @@ func (m *model) press(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			all = append(all, pkgs...)
 		}
 		m.notice = "refreshing security data"
-		return m.secure(all, true), false
+		if m.refreshCache != nil {
+			m.refreshCache()
+		}
+		return tea.Batch(m.secure(all, true), m.miseLifeCmd(all)), false
 	default:
 		m.move(key)
 	}

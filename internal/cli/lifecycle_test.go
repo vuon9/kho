@@ -309,3 +309,25 @@ func TestExplicitEmptyRequireCompleteIsAUsageError(t *testing.T) {
 		t.Errorf("stderr %q", errOut.String())
 	}
 }
+
+func TestShowRefusesTwoVersionsOfASourcePackage(t *testing.T) {
+	var out, errOut bytes.Buffer
+	env := Env{
+		Version: "v9.9.9",
+		Providers: []provider.Provider{fake{name: "dpkg", pkgs: []provider.Package{
+			{Source: "dpkg", Name: "anvil", Version: "1.0-1"},
+			{Source: "dpkg", Name: "anvil", Version: "2.0-1"},
+		}}},
+		DB:  vuln.NewDB(),
+		Log: history.Open(""),
+		Out: &out,
+		Err: &errOut,
+		Now: func() time.Time { return clock },
+	}
+	if code := Main(env, []string{"show", "dpkg/anvil"}); code != ExitError {
+		t.Fatalf("exit %d, want %d", code, ExitError)
+	}
+	if !bytes.Contains(errOut.Bytes(), []byte("dpkg/anvil is installed at more than one version")) {
+		t.Errorf("stderr %q", errOut.String())
+	}
+}

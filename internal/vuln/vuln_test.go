@@ -115,7 +115,8 @@ func TestAdvisoryForScopesAffectedEntries(t *testing.T) {
 	err := json.Unmarshal([]byte(`{"id":"DEBIAN-CVE-0000-0001",
 		"affected":[
 			{"package":{"name":"anvil","ecosystem":"Debian:12"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"1.2.3-1~deb12u1"}]}]},
-			{"package":{"name":"anvil","ecosystem":"Debian:13"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"1.2.3-1"}]}]}]}`), &r)
+			{"package":{"name":"anvil","ecosystem":"Debian:13"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"1.2.3-1"}]}]},
+			{"package":{"name":"anvil","ecosystem":"Ubuntu:24.04:LTS"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"1.2.3-1ubuntu1"}]}]}]}`), &r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +137,10 @@ func TestAdvisoryForScopesAffectedEntries(t *testing.T) {
 	}
 	if _, ok := adv.For("Debian:12", "other"); ok {
 		t.Error("another package was given anvil's advisory")
+	}
+	ubuntu, ok := adv.For("Ubuntu:24.04:LTS", "anvil")
+	if !ok || ubuntu.FixedAfter("1.2.2-1") != "1.2.3-1ubuntu1" {
+		t.Errorf("Ubuntu:24.04:LTS got %+v, %v", ubuntu, ok)
 	}
 }
 

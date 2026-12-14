@@ -45,7 +45,7 @@ The report:
 - `coverage[]`: one tally per source: `source`, `total`, `checked`, and `gaps[]` with a `count` and `reason`. A cask has checked 0 because Homebrew scans formulae only; a mise tool endoflife.date does not list is a gap. `checked` means the source had an answer path for that package, not that it found it safe.
 - `notCovered[]`: the gaps as readable lines, counted by source, such as `cask: 2 of 2 packages not covered (Homebrew scans formulae, not casks)`. It is generated from `coverage`.
 - `errors`: keyed by what failed. A manager's name when it could not be listed, `<manager> latest` when only its latest versions are unknown, and `security` for a failed lookup.
-- `complete`: false whenever `skipped` or `errors` is non-empty, or any `coverage` total has fewer checked than total. Under `--require-complete=a,b`, only the named sources' coverage and failures count; a failure under `security` always counts.
+- `complete`: always the whole scan. It is false whenever `skipped` or `errors` is non-empty, or any `coverage` total has fewer checked than total. `--require-complete=a,b` scopes only the exit decision: the JSON `complete` stays global, while a gap or failure in a named source exits 4. A failure under `security` always counts.
 
 `kho show pipx/bramble --json` gives one package with every advisory. `kho list` prints every package as JSON without security checks. `kho version` prints the version, `kho help` every command.
 

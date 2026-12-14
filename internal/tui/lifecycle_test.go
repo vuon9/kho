@@ -10,6 +10,7 @@ import (
 
 	"github.com/vuon9/kho/internal/image"
 	"github.com/vuon9/kho/internal/provider"
+	"github.com/vuon9/kho/internal/vuln"
 )
 
 func TestMiseLifecycleShowsAsEOL(t *testing.T) {
@@ -41,5 +42,25 @@ func TestMiseLifecycleShowsAsEOL(t *testing.T) {
 	m = update(t, m, checkedMsg{name: "mise", pkgs: []provider.Package{pkg}})
 	if got := m.pkgs["mise"][0].Lifecycle; got == nil || !got.Ended {
 		t.Errorf("a latest lookup dropped the lifecycle: %+v", got)
+	}
+	m = update(t, m, miseLifeMsg{})
+	if got := m.pkgs["mise"][0].Lifecycle; got != nil {
+		t.Errorf("a lookup with no answer kept the old lifecycle: %+v", got)
+	}
+}
+
+func TestTwoInstalledVersionsDoNotShareAdvisories(t *testing.T) {
+	m := loaded(t)
+	old := provider.Package{Source: "dpkg", Name: "anvil", Version: "1.0-1"}
+	newer := provider.Package{Source: "dpkg", Name: "anvil", Version: "2.0-1"}
+	m.vulns[pkgKey(old)] = []vuln.Advisory{{ID: "CVE-0000-0001"}}
+	if pkgKey(old) == pkgKey(newer) {
+		t.Fatal("two versions got one key")
+	}
+	if got := ansi.Strip(m.statusCell(newer)); strings.Contains(got, "vuln") {
+		t.Errorf("the clean version shows the other version's advisories: %q", got)
+	}
+	if got := ansi.Strip(m.statusCell(old)); !strings.Contains(got, "1 vuln") {
+		t.Errorf("the vulnerable version lost its advisories: %q", got)
 	}
 }

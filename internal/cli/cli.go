@@ -1238,6 +1238,20 @@ func find(pkgs []provider.Package, ref string) (provider.Package, error) {
 	return provider.Package{}, fmt.Errorf("%s is not installed", ref)
 }
 
+func namedVersions(pkgs []provider.Package, ref string) []string {
+	source, name, ok := strings.Cut(ref, "/")
+	if !ok {
+		return nil
+	}
+	var versions []string
+	for _, p := range pkgs {
+		if p.Source == source && p.Name == name {
+			versions = append(versions, p.Version)
+		}
+	}
+	return versions
+}
+
 func (env Env) provider(p provider.Package) provider.Provider {
 	for _, pr := range env.Providers {
 		if pr.Name() == provider.ProviderOf(p) {
@@ -1265,6 +1279,10 @@ func (env Env) show(args []string) int {
 	}
 	ctx := context.Background()
 	pkgs, _ := env.inventory(ctx)
+	if versions := namedVersions(pkgs, rest[0]); len(versions) > 1 {
+		fmt.Fprintf(env.Err, "%s is installed at more than one version (%s), so kho show cannot pick one\n", rest[0], strings.Join(versions, ", "))
+		return ExitError
+	}
 	p, err := find(pkgs, rest[0])
 	if err != nil {
 		fmt.Fprintln(env.Err, err)
