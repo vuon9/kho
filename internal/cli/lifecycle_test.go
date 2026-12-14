@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -131,8 +132,8 @@ func TestCheckMiseLifecycle(t *testing.T) {
 				t.Errorf("report %+v", r)
 			}
 			if len(tt.pkgs) == 1 && tt.pkgs[0].Name == "node" && tt.life != nil {
-				if len(calls) != 1 || calls[0] != "nodejs/22" {
-					t.Errorf("lifecycle calls %v, want nodejs/22 once", calls)
+				if len(calls) != 1 || calls[0] != "nodejs/22.1.0" {
+					t.Errorf("lifecycle calls %v, want nodejs/22.1.0 once", calls)
 				}
 			}
 		})
@@ -214,6 +215,97 @@ func TestRequireCompleteNamedSourceUsesItsCoverage(t *testing.T) {
 		t.Fatalf("exit %d, want %d\n%s", code, ExitIncomplete, errOut.String())
 	}
 	if !bytes.Contains(errOut.Bytes(), []byte("cask: 1 of 1 package not covered")) {
+		t.Errorf("stderr %q", errOut.String())
+	}
+}
+
+func TestParseRequireComplete(t *testing.T) {
+	tests := []struct {
+		in      string
+		on, all bool
+		sources []string
+		ok      bool
+	}{
+		{"", false, false, nil, true},
+		{"false", false, false, nil, true},
+		{"true", true, true, nil, true},
+		{"1", true, true, nil, true},
+		{"all", true, true, nil, true},
+		{"uv", true, false, []string{"uv"}, true},
+		{"uv, npm,uv", true, false, []string{"uv", "npm"}, true},
+		{" , ", false, false, nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			on, all, sources, ok := parseRequireComplete(tt.in)
+			if on != tt.on || all != tt.all || !slices.Equal(sources, tt.sources) || ok != tt.ok {
+				t.Errorf("parseRequireComplete(%q) = %v, %v, %v, %v", tt.in, on, all, sources, ok)
+			}
+		})
+	}
+}
+
+func TestRequireNeedsTheSourceToBeRead(t *testing.T) {
+	newEnv := func(skipped map[string]string) (*Env, *bytes.Buffer, *bytes.Buffer) {
+		var out, errOut bytes.Buffer
+		env := &Env{
+			Version: "v9.9.9",
+			DB:      vuln.NewDB(),
+			Log:     history.Open(""),
+			Out:     &out,
+			Err:     &errOut,
+			Now:     func() time.Time { return clock },
+			Skipped: skipped,
+			Scan: func(context.Context, []vuln.Query, map[string]bool) (map[string][]string, map[string]vuln.Advisory, error) {
+				return map[string][]string{}, map[string]vuln.Advisory{}, nil
+			},
+			Audits: func(context.Context, map[string][]string) (map[string]vuln.SkillAudit, error) { return nil, nil },
+		}
+		return env, &out, &errOut
+	}
+	tests := []struct {
+		id      string
+		skipped map[string]string
+		args    []string
+		stderr  string
+	}{
+		{"a required source with no provider on this host is unreadable",
+			nil, []string{"--require", "dpkg"}, "scan was not complete for dpkg (not on this machine)"},
+		{"a scoped completeness check on an unread source fails",
+			nil, []string{"--require-complete=dpkg"}, "scan was not complete for dpkg: dpkg (not on this machine)"},
+		{"cask inherits brew's skipped state",
+			map[string]string{"brew": "brew not on PATH"}, []string{"--require-complete=cask"}, "brew (brew not on PATH)"},
+		{"cask inherits brew's skipped state for --require too",
+			map[string]string{"brew": "brew not on PATH"}, []string{"--require", "cask"}, "scan was not complete for brew (brew not on PATH)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			env, _, errOut := newEnv(tt.skipped)
+			code := Main(*env, append([]string{"check", "--json"}, tt.args...))
+			if code != ExitIncomplete {
+				t.Fatalf("exit %d, want %d\nstderr %s", code, ExitIncomplete, errOut.String())
+			}
+			if !bytes.Contains(errOut.Bytes(), []byte(tt.stderr)) {
+				t.Errorf("stderr %q lacks %q", errOut.String(), tt.stderr)
+			}
+		})
+	}
+}
+
+func TestExplicitEmptyRequireCompleteIsAUsageError(t *testing.T) {
+	var out, errOut bytes.Buffer
+	env := Env{
+		Version: "v9.9.9",
+		DB:      vuln.NewDB(),
+		Log:     history.Open(""),
+		Out:     &out,
+		Err:     &errOut,
+		Now:     func() time.Time { return clock },
+	}
+	if code := Main(env, []string{"check", "--json", "--require-complete="}); code != ExitUsage {
+		t.Fatalf("exit %d, want %d", code, ExitUsage)
+	}
+	if !bytes.Contains(errOut.Bytes(), []byte("--require-complete= needs a source name")) {
 		t.Errorf("stderr %q", errOut.String())
 	}
 }

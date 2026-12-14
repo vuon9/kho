@@ -14,6 +14,9 @@ go test -race ./...
 git diff --cached | grep -iE '/Users/|@[a-z]+\.(com|io)|ghp_|github_pat_'   # must print nothing
 ```
 
+`sh scripts/docker-smoke.sh` runs the dpkg and dnf providers inside real Debian and Fedora
+containers.
+
 CI runs the same on Linux and macOS, plus govulncheck, goreleaser and actionlint.
 
 ## Learn the code fast

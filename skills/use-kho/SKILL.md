@@ -40,6 +40,7 @@ The report:
 - `riskySkills[]`: skills an auditor failed, with the `report` link.
 - `outdated[]`: packages with a newer version.
 - `eol[]`: packages whose release line is past its end of life, with `source`, `name`, `version`, `eol` (a date when the source names one) and `supported`, another line to move to. Only mise has this today, through endoflife.date.
+- `summary.eol`: how many packages are in `eol[]`.
 - `skipped`: managers this machine does not have, such as `{"uv": "uv not on PATH"}`. Nothing in them was read.
 - `coverage[]`: one tally per source: `source`, `total`, `checked`, and `gaps[]` with a `count` and `reason`. A cask has checked 0 because Homebrew scans formulae only; a mise tool endoflife.date does not list is a gap. `checked` means the source had an answer path for that package, not that it found it safe.
 - `notCovered[]`: the gaps as readable lines, counted by source, such as `cask: 2 of 2 packages not covered (Homebrew scans formulae, not casks)`. It is generated from `coverage`.

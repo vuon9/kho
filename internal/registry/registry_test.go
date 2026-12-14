@@ -145,6 +145,50 @@ func TestLifeEndsWithoutADateAndNamesASupportedLine(t *testing.T) {
 	}
 }
 
+func TestLifeForVersionMatchesTheLongestListedCycle(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[
+			{"cycle":"8","eol":"2999-01-01","latest":"8.0.1"},
+			{"cycle":"3.1","eol":"2999-01-01","latest":"3.1.5"},
+			{"cycle":"3","eol":"2000-01-01","latest":"3.0.0"},
+			{"cycle":"22","eol":"2999-01-01","latest":"22.11.1"},
+			{"cycle":"1","eol":"2999-01-01","latest":"1.46.4"},
+			{"cycle":"2.0.0","eol":"2999-01-01","latest":"2.0.0"},
+			{"cycle":"2","eol":"2999-01-01","latest":"2.9.0"}]`)
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), LifeBase: srv.URL}
+	tests := []struct {
+		id      string
+		version string
+		cycle   string
+	}{
+		{"a two-part dotnet cycle", "3.1.404", "3.1"},
+		{"a one-part dotnet cycle", "8.0.1", "8"},
+		{"deno 1.x is cycle 1", "1.46.3", "1"},
+		{"ruby 2.0.0 is its own cycle", "2.0.0", "2.0.0"},
+		{"node uses its major line", "22.11.0", "22"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			life, err := c.LifeForVersion(context.Background(), "tool", tt.version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !life.Found || life.Cycle != tt.cycle {
+				t.Errorf("life = %+v, want cycle %q", life, tt.cycle)
+			}
+		})
+	}
+	unknown, err := c.LifeForVersion(context.Background(), "tool", "4.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unknown.Found {
+		t.Errorf("a version with no listed cycle was found: %+v", unknown)
+	}
+}
+
 func TestCacheRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kho", "images.json")

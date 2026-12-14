@@ -127,7 +127,7 @@ The source names are `brew`, `cask`, `npm`, `composer`, `pipx`, `uv`, `mise`, `g
 | pipx | ✓ |  | ✓ | OSV |
 | Agent skills | ✓ |  | ✓ | skills.sh audits (Gen, Socket, Snyk) |
 | Cargo, pip, Poetry |  | ✓ |  | OSV |
-| dnf (Fedora) | ✓ |  |  | not covered: OSV has no Fedora ecosystem |
+| dnf (Fedora 41 and later) | ✓ |  |  | not covered: OSV has no Fedora ecosystem |
 | mise | ✓ |  |  | endoflife.date release lines, no OSV |
 
 Rows go from the most supported to the least. kho reads each manager's own output for the machine (its JSON where it has one, `dpkg-query` fields otherwise), and parses a project's lockfiles itself so it never runs a project's code. Go and Python keyword searches go through GitHub's repository search, so they are best effort. A Go query can also be a module path or a pkg.go.dev URL, a Python query a pypi.org page, a skill an `owner/repo/skill` path, and an image a hub.docker.com page. Image search covers public Docker Hub images only.

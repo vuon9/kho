@@ -638,6 +638,8 @@ func (m model) statusCell(p provider.Package) string {
 		return red().Render(fmt.Sprintf("⚠ %d vulns", n))
 	case m.riskyAudit(p):
 		return red().Render("⚠ audit")
+	case p.Lifecycle != nil && p.Lifecycle.Ended:
+		return red().Render("⚠ EOL")
 	case p.Pinned && p.Outdated:
 		return cyan().Render("⚑ newer")
 	case p.Pinned:

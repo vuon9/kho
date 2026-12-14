@@ -28,6 +28,15 @@ func TestParseDpkg(t *testing.T) {
 			want: []Package{{Source: "dpkg", Name: "anvil", Version: "5.2.15-2", Binaries: []string{"anvil"}, OSVEcosystem: "Debian:12"}},
 		},
 		{
+			id: "two source versions are kept, each with its own binaries",
+			in: "installed\tlinux-signed-amd64\t6.1.106-3\tlinux-image-new\t6.1.106-3\n" +
+				"installed\tlinux-signed-amd64\t6.1.90-1\tlinux-image-old\t6.1.90-1\n",
+			want: []Package{
+				{Source: "dpkg", Name: "linux-signed-amd64", Version: "6.1.90-1", Binaries: []string{"linux-image-old"}, OSVEcosystem: "Debian:12"},
+				{Source: "dpkg", Name: "linux-signed-amd64", Version: "6.1.106-3", Binaries: []string{"linux-image-new"}, OSVEcosystem: "Debian:12"},
+			},
+		},
+		{
 			id: "only installed rows count",
 			in: "installed\tanvil\t1.2.3-1\tanvil\t1.2.3-1\n" +
 				"config-files\told\t0.9-1\told\t0.9-1\n" +

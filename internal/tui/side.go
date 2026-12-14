@@ -403,6 +403,25 @@ func (m model) securitySummary(p provider.Package) string {
 		}
 		return verdictPill(vuln.Verdict(a.Worst())) + faint().Render(" worst of 3 audits on skills.sh")
 	}
+	if p.Source == "mise" && p.Lifecycle != nil {
+		if p.Lifecycle.Ended {
+			parts := []string{red().Render("⚠ EOL")}
+			if !p.Lifecycle.EOL.IsZero() {
+				parts = append(parts, faint().Render("ended "+p.Lifecycle.EOL.Format("2006-01-02")))
+			}
+			if p.Lifecycle.Supported != "" {
+				parts = append(parts, green().Render("supported line "+p.Lifecycle.Supported))
+			}
+			return strings.Join(parts, faint().Render(" · "))
+		}
+		if !p.Lifecycle.EOL.IsZero() {
+			return green().Render("✓ supported until " + p.Lifecycle.EOL.Format("2006-01-02"))
+		}
+		if p.Lifecycle.Supported != "" {
+			return green().Render("✓ supported line " + p.Lifecycle.Supported)
+		}
+		return green().Render("✓ supported")
+	}
 	q, ok := securityQuery(p)
 	if !ok {
 		if why := m.coverage(p); why != "" {

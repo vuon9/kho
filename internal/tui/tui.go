@@ -29,6 +29,11 @@ import (
 func Run(log *history.Log, version, dir string, ask image.Asker) error {
 	ready, _ := provider.Detect()
 	m := newModel(ready, vuln.Path())
+	if l, ok := ask.(interface {
+		LifeForVersion(context.Context, string, string) (image.Life, error)
+	}); ok {
+		m.miseLife = l.LifeForVersion
+	}
 	m.log, m.version, m.dir, m.imgAsk = log, version, dir, ask
 	// The docker row is part of the sidebar from the first frame, the way a
 	// provider's row is, and spins until its images are read.
@@ -227,6 +232,7 @@ type model struct {
 	dbPath   string
 	scanning int
 	secErr   error
+	miseLife func(context.Context, string, string) (image.Life, error)
 	advising map[string]bool
 	log      *history.Log
 	vulns    map[string][]vuln.Advisory
@@ -531,9 +537,20 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, func() tea.Msg {
 			pkgs, err := p.Latest(context.Background(), pkgs)
 			return checkedMsg{p.Name(), pkgs, err}
-		}, m.secure(msg.pkgs, false))
+		}, m.secure(msg.pkgs, false), m.miseLifeCmd(msg.pkgs))
 		m.reindex()
 	case checkedMsg:
+		lives := map[string]*provider.Lifecycle{}
+		for _, p := range m.pkgs[msg.name] {
+			if p.Lifecycle != nil {
+				lives[cacheKey(p)] = p.Lifecycle
+			}
+		}
+		for i := range msg.pkgs {
+			if life := lives[cacheKey(msg.pkgs[i])]; life != nil {
+				msg.pkgs[i].Lifecycle = life
+			}
+		}
 		m.pkgs[msg.name] = msg.pkgs
 		if msg.err != nil {
 			m.errs[msg.name] = msg.err
@@ -653,6 +670,19 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			doc, err := provider.ReadRemoteSkill(context.Background(), p)
 			return docMsg{msg.key, doc, err}
 		})
+	case miseLifeMsg:
+		if msg.err != nil {
+			m.secErr = msg.err
+		}
+		if pkgs, ok := m.pkgs["mise"]; ok {
+			for i := range pkgs {
+				if life, ok := msg.lives[cacheKey(pkgs[i])]; ok {
+					pkgs[i].Lifecycle = life
+				}
+			}
+			m.pkgs["mise"] = pkgs
+		}
+		m.reindex()
 	case scanMsg:
 		m.scanning--
 		m.secErr = msg.err

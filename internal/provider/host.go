@@ -80,10 +80,23 @@ func (o osRelease) osv() string {
 		}
 	case "ubuntu":
 		if dotted(o.VersionID) {
+			if ubuntuLTS(o.VersionID) {
+				return "Ubuntu:" + o.VersionID + ":LTS"
+			}
 			return "Ubuntu:" + o.VersionID
 		}
 	}
 	return ""
+}
+
+// Ubuntu releases an LTS in April of every even year.
+func ubuntuLTS(version string) bool {
+	year, month, ok := strings.Cut(version, ".")
+	if !ok || month != "04" {
+		return false
+	}
+	n, err := strconv.Atoi(year)
+	return err == nil && n%2 == 0
 }
 
 func numeric(s string) bool {

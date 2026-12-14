@@ -74,10 +74,7 @@ func Coverage(p Package) string {
 		return "OSV has no ecosystem for this distribution release"
 	}
 	if p.Source == "dnf" {
-		if hostOS().ID == "fedora" {
-			return "OSV has no Fedora ecosystem"
-		}
-		return "OSV has no ecosystem for this distribution release"
+		return "OSV has no Fedora ecosystem"
 	}
 	return ""
 }

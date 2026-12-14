@@ -4,16 +4,26 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 )
 
 type Dnf struct{}
 
 func (Dnf) Name() string    { return "dnf" }
-func (Dnf) Applies() bool   { return hostOS().family() == "dnf" }
 func (Dnf) Missing() string { return notOnPath("dnf") }
 
+// Fedora 41 is the first release where dnf is dnf5. Older dnf has no --json
+// on list, and neither do the other rpm distributions that still ship dnf 4.
+func (Dnf) Applies() bool {
+	if hostOS().ID != "fedora" {
+		return false
+	}
+	n, err := strconv.Atoi(hostOS().VersionID)
+	return err == nil && n >= 41
+}
+
 func (Dnf) List(ctx context.Context) ([]Package, error) {
-	out, err := run(ctx, "dnf", "list", "--installed", "--json")
+	out, err := runEnv(ctx, []string{"LC_ALL=C"}, "dnf", "list", "--installed", "--json")
 	if err != nil {
 		return nil, err
 	}
@@ -31,6 +41,9 @@ func parseDnfList(data []byte) ([]Package, error) {
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
 		return nil, fmt.Errorf("dnf list: %w", err)
+	}
+	if out.Installed == nil {
+		return nil, fmt.Errorf("dnf list: no installed_packages section")
 	}
 	var pkgs []Package
 	for _, p := range out.Installed {

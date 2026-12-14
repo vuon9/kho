@@ -62,7 +62,7 @@ type Env struct {
 	InspectImages func(context.Context, []image.Ref, []image.LocalImage, bool) []image.Ref
 	RefreshImages func()
 	SearchHub     func(context.Context, string, int) ([]registry.HubRepo, error)
-	// MiseLife asks endoflife.date about a mise tool's product and cycle.
+	// MiseLife asks endoflife.date about a mise tool's product and version.
 	MiseLife func(context.Context, string, string) (image.Life, error)
 }
 
@@ -257,7 +257,7 @@ func (env Env) miseLife(ctx context.Context, pkgs []provider.Package) error {
 	if env.MiseLife == nil {
 		return nil
 	}
-	type cycleKey struct{ product, cycle string }
+	type cycleKey struct{ product, version string }
 	type answer struct {
 		life image.Life
 		err  error
@@ -269,14 +269,14 @@ func (env Env) miseLife(ctx context.Context, pkgs []provider.Package) error {
 		if p.Source != "mise" {
 			continue
 		}
-		product, cycle, ok := provider.MiseLifeTarget(*p)
+		product, version, ok := provider.MiseLifeTarget(*p)
 		if !ok {
 			continue
 		}
-		k := cycleKey{product, cycle}
+		k := cycleKey{product, version}
 		a, done := answers[k]
 		if !done {
-			a.life, a.err = env.MiseLife(ctx, product, cycle)
+			a.life, a.err = env.MiseLife(ctx, product, version)
 			answers[k] = a
 			if a.err != nil {
 				errs = append(errs, fmt.Errorf("mise lifecycle: %w", a.err))
@@ -542,7 +542,11 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string) Report {
 			}
 		case p.Source == "skills":
 			// skills.sh answers for skills, not OSV.
-			count(p, "")
+			if p.Repo == "" {
+				count(p, "no repository to audit")
+			} else {
+				count(p, "")
+			}
 		case p.Source == "mise":
 			if p.Lifecycle != nil {
 				count(p, "")
@@ -673,12 +677,15 @@ func coverageText(coverage []Coverage) []string {
 
 // parseRequireComplete reads --require-complete. The bare flag is "all", a
 // comma list names the sources to require, and "false" keeps the old off.
-func parseRequireComplete(v string) (on, all bool, sources []string) {
-	switch v {
-	case "", "false":
-		return false, false, nil
-	case "true", "all":
-		return true, true, nil
+func parseRequireComplete(v string) (on, all bool, sources []string, ok bool) {
+	if v == "" || v == "all" {
+		return v == "all", v == "all", nil, true
+	}
+	if b, err := strconv.ParseBool(v); err == nil {
+		if b {
+			return true, true, nil, true
+		}
+		return false, false, nil, true
 	}
 	for _, name := range strings.Split(v, ",") {
 		name = strings.TrimSpace(name)
@@ -687,36 +694,55 @@ func parseRequireComplete(v string) (on, all bool, sources []string) {
 		}
 	}
 	if len(sources) == 0 {
-		return false, false, nil
+		return false, false, nil, false
 	}
-	return true, false, sources
+	return true, false, sources, true
 }
 
 // incompleteFor answers the scoped --require-complete: the gaps and failures
 // that can leave any of the named sources short.
-func incompleteFor(r Report, sources []string) []string {
-	wanted := map[string]bool{}
-	for _, name := range sources {
-		wanted[name] = true
-	}
+func (env Env) incompleteFor(r Report, sources []string) []string {
 	var out []string
-	for _, src := range slices.Sorted(maps.Keys(r.Skipped)) {
-		if wanted[src] {
-			out = append(out, src+" ("+r.Skipped[src]+")")
+	add := func(s string) {
+		if !slices.Contains(out, s) {
+			out = append(out, s)
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(r.Errors)) {
-		base := strings.TrimSuffix(key, " latest")
-		if key == "security" || wanted[base] {
-			out = append(out, key+" failed: "+r.Errors[key])
+		if key == "security" {
+			add(key + " failed: " + r.Errors[key])
 		}
 	}
-	for _, c := range r.Coverage {
-		if wanted[c.Source] && c.Checked < c.Total {
-			out = append(out, coverageText([]Coverage{c})...)
+	for _, name := range sources {
+		prov := provider.ProviderOf(provider.Package{Source: name})
+		if why, ok := r.Skipped[prov]; ok {
+			add(prov + " (" + why + ")")
+		}
+		for _, key := range slices.Sorted(maps.Keys(r.Errors)) {
+			base := strings.TrimSuffix(key, " latest")
+			if key != "security" && base == prov {
+				add(key + " failed: " + r.Errors[key])
+			}
+		}
+		if !env.reads(name) && r.Skipped[prov] == "" {
+			add(name + " (" + noProvider + ")")
+		}
+		for _, c := range r.Coverage {
+			if c.Source == name && c.Checked < c.Total {
+				for _, line := range coverageText([]Coverage{c}) {
+					add(line)
+				}
+			}
 		}
 	}
 	return out
+}
+
+// reads reports whether the host has a ready provider for this source. cask
+// is read by brew, so a missing brew also leaves cask unread.
+func (env Env) reads(source string) bool {
+	name := provider.ProviderOf(provider.Package{Source: source})
+	return slices.ContainsFunc(env.Providers, func(p provider.Provider) bool { return p.Name() == name })
 }
 
 func (env Env) coverage(p provider.Package) string {
@@ -739,11 +765,13 @@ func (env Env) printJSON(v any) {
 // package only takes a value for a bool flag when its Value says it is one.
 type completeFlag struct {
 	value string
+	set   bool
 }
 
 func (c *completeFlag) String() string { return c.value }
 func (c *completeFlag) Set(v string) error {
 	c.value = v
+	c.set = true
 	return nil
 }
 func (c *completeFlag) IsBoolFlag() bool { return true }
@@ -751,7 +779,7 @@ func (c *completeFlag) IsBoolFlag() bool { return true }
 func (env Env) check(args []string) int {
 	fs := env.flags("check")
 	asJSON := fs.Bool("json", false, "print the report as JSON")
-	refresh := fs.Bool("refresh", false, "ask OSV, Homebrew and skills.sh again, skipping the cache")
+	refresh := fs.Bool("refresh", false, "ask OSV, Homebrew, skills.sh and endoflife.date again, skipping the cache")
 	inProject := fs.Bool("project", false, "check a project's lockfiles, in the folder given or the current one, instead of the machine")
 	prodOnly := fs.Bool("prod-only", false, "with --project, leave out dev dependencies")
 	// A script that branches on the exit code cannot tell a clean scan from a
@@ -765,7 +793,11 @@ func (env Env) check(args []string) int {
 	if err != nil {
 		return ExitUsage
 	}
-	completeOn, completeAll, completeSources := parseRequireComplete(requireComplete.value)
+	completeOn, completeAll, completeSources, ok := parseRequireComplete(requireComplete.value)
+	if !ok || (requireComplete.set && requireComplete.value == "") {
+		fmt.Fprintln(env.Err, "--require-complete= needs a source name, like uv,npm")
+		return ExitUsage
+	}
 	if *inProject {
 		if *require != "" {
 			fmt.Fprintln(env.Err, "--require names machine package managers; with --project, use --require-complete")
@@ -806,7 +838,7 @@ func (env Env) check(args []string) int {
 	} else {
 		env.printReport(r)
 	}
-	missingRequired := unreadable(r, required)
+	missingRequired := env.unreadable(r, required)
 	var completeMissing []string
 	if completeOn {
 		if completeAll {
@@ -814,7 +846,7 @@ func (env Env) check(args []string) int {
 				completeMissing = []string{whyIncomplete(r)}
 			}
 		} else {
-			completeMissing = incompleteFor(r, completeSources)
+			completeMissing = env.incompleteFor(r, completeSources)
 		}
 	}
 	partial := len(missingRequired) > 0 || len(completeMissing) > 0
@@ -1012,13 +1044,16 @@ func splitSources(list string) (known, unknown []string) {
 	return known, unknown
 }
 
-func unreadable(r Report, required []string) []string {
+func (env Env) unreadable(r Report, required []string) []string {
 	var missing []string
 	for _, name := range required {
-		if why, ok := r.Skipped[name]; ok {
-			missing = append(missing, name+" ("+why+")")
-		} else if err, ok := r.Errors[name]; ok {
-			missing = append(missing, name+" failed: "+err)
+		switch {
+		case r.Skipped[name] != "":
+			missing = append(missing, name+" ("+r.Skipped[name]+")")
+		case r.Errors[name] != "":
+			missing = append(missing, name+" failed: "+r.Errors[name])
+		case !env.reads(name):
+			missing = append(missing, name+" ("+noProvider+")")
 		}
 	}
 	return missing

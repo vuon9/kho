@@ -18,7 +18,12 @@ func TestParseOSRelease(t *testing.T) {
 		{
 			id:   "ubuntu release",
 			in:   "ID=ubuntu\nID_LIKE=debian\nVERSION_ID='24.04'\nPRETTY_NAME=\"Ubuntu 24.04 LTS\"\n",
-			want: osRelease{ID: "ubuntu", VersionID: "24.04", IDLike: "debian"}, family: "dpkg", osv: "Ubuntu:24.04",
+			want: osRelease{ID: "ubuntu", VersionID: "24.04", IDLike: "debian"}, family: "dpkg", osv: "Ubuntu:24.04:LTS",
+		},
+		{
+			id:   "a non-lts ubuntu release has no lts suffix",
+			in:   "ID=ubuntu\nVERSION_ID=\"25.10\"\n",
+			want: osRelease{ID: "ubuntu", VersionID: "25.10"}, family: "dpkg", osv: "Ubuntu:25.10",
 		},
 		{
 			id:   "fedora has a package manager but no OSV ecosystem",
@@ -57,6 +62,29 @@ func TestParseOSRelease(t *testing.T) {
 			}
 			if got.osv() != tt.osv {
 				t.Errorf("osv = %q, want %q", got.osv(), tt.osv)
+			}
+		})
+	}
+}
+
+func TestDnfAppliesOnlyOnDnf5Fedora(t *testing.T) {
+	original := hostOS
+	t.Cleanup(func() { hostOS = original })
+	tests := []struct {
+		id   string
+		host osRelease
+		want bool
+	}{
+		{"Fedora 45 uses dnf5", osRelease{ID: "fedora", VersionID: "45"}, true},
+		{"Fedora 40 still uses dnf4", osRelease{ID: "fedora", VersionID: "40"}, false},
+		{"a Rocky release ships dnf4", osRelease{ID: "rocky", VersionID: "9.6", IDLike: "rhel centos fedora"}, false},
+		{"a Debian host has no dnf provider", osRelease{ID: "debian", VersionID: "12"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			hostOS = func() osRelease { return tt.host }
+			if got := (Dnf{}).Applies(); got != tt.want {
+				t.Errorf("Dnf.Applies() = %v, want %v", got, tt.want)
 			}
 		})
 	}

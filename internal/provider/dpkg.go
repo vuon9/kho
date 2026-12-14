@@ -1,12 +1,15 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/vuon9/kho/internal/vuln"
 )
 
 type Dpkg struct{}
@@ -25,15 +28,16 @@ func (Dpkg) List(ctx context.Context) ([]Package, error) {
 	return parseDpkg(out, hostOS().osv())
 }
 
-// parseDpkg groups installed binaries by their source package. OSV names the
-// source package and its version, which is not always the binary's version:
-// a rebuild like 5.2.15-2+b13 belongs to source version 5.2.15-2.
+// parseDpkg groups installed binaries by their source package and source
+// version. OSV names the source package, which is not always the binary, and
+// the source version is not always the binary's: a rebuild like 5.2.15-2+b13
+// belongs to source version 5.2.15-2.
 func parseDpkg(data []byte, ecosystem string) ([]Package, error) {
+	type key struct{ name, version string }
 	type source struct {
-		version  string
 		binaries []string
 	}
-	byName := map[string]*source{}
+	groups := map[key]*source{}
 	for i, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
 		if line == "" {
 			continue
@@ -52,23 +56,27 @@ func parseDpkg(data []byte, ecosystem string) ([]Package, error) {
 		if srcVersion == "" {
 			srcVersion = binVersion
 		}
-		s, ok := byName[srcName]
+		k := key{srcName, srcVersion}
+		s, ok := groups[k]
 		if !ok {
-			s = &source{version: srcVersion}
-			byName[srcName] = s
+			s = &source{}
+			groups[k] = s
 		}
 		if !slices.Contains(s.binaries, binName) {
 			s.binaries = append(s.binaries, binName)
 		}
 	}
+	keys := slices.SortedFunc(maps.Keys(groups), func(a, b key) int {
+		return cmp.Or(strings.Compare(a.name, b.name), vuln.CompareDpkg(a.version, b.version))
+	})
 	var pkgs []Package
-	for _, name := range slices.Sorted(maps.Keys(byName)) {
-		s := byName[name]
-		if s.version == "" {
+	for _, k := range keys {
+		s := groups[k]
+		if k.version == "" {
 			continue
 		}
 		sort.Strings(s.binaries)
-		p := Package{Source: "dpkg", Name: name, Version: s.version, Binaries: s.binaries, OSVEcosystem: ecosystem}
+		p := Package{Source: "dpkg", Name: k.name, Version: k.version, Binaries: s.binaries, OSVEcosystem: ecosystem}
 		pkgs = append(pkgs, p)
 	}
 	return pkgs, nil
