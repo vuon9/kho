@@ -517,6 +517,8 @@ func TestKeepSelection(t *testing.T) {
 	}
 	brew, pipx, skills := 0, 1, 3
 	awl := provider.Package{Source: "brew", Name: "awl", Version: "1.0.0"}
+	upgraded := slices.Clone(ps[brew].(fake).pkgs)
+	upgraded[0].Version, upgraded[0].Latest, upgraded[0].Outdated = "0.2.94", "0.2.94", false
 	all := []string{"anvil", "gust", "bramble", "inkwell", "pathmaker"}
 	withAwl := []string{"anvil", "awl", "gust", "bramble", "inkwell", "pathmaker"}
 	l := loaded(t).layout()
@@ -536,6 +538,9 @@ func TestKeepSelection(t *testing.T) {
 		{id: "so does a security result that moves it", keys: []string{"s", "s", "s", "j", "j", "j"},
 			msgs: []tea.Msg{scanMsg{hits: map[string][]string{"PyPI/inkwell@9.0.2": {redos.ID}}, advisories: map[string]vuln.Advisory{redos.ID: redos}}},
 			rows: []string{"bramble", "inkwell", "anvil", "gust", "pathmaker"}, cursor: 4},
+		{id: "a listing that changes its version keeps it selected", keys: []string{"s", "s", "s", "j"},
+			msgs: []tea.Msg{listedMsg{"brew", upgraded, nil}},
+			rows: []string{"bramble", "gust", "pathmaker", "anvil", "inkwell"}, cursor: 3},
 		{id: "a filter is a pick too", keys: []string{"/", "i", "n", "k", "enter"},
 			msgs: []tea.Msg{listed(brew, provider.Package{Source: "brew", Name: "inkjet", Version: "2.0.0"})}, rows: []string{"inkjet", "inkwell"}, cursor: 1},
 		{id: "so is a click on a package", msgs: []tea.Msg{tea.MouseClickMsg{X: l.tableX + 5, Y: l.top + 3, Button: tea.MouseLeft}, listed(brew, awl)}, rows: withAwl, cursor: 2},

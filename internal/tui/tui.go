@@ -489,6 +489,13 @@ func pkgKey(p provider.Package) string {
 	return p.Source + "\x00" + p.Name + "\x00" + p.Version
 }
 
+func selectKey(p provider.Package) string {
+	if p.Lockfile != "" {
+		return p.Lockfile + "\x00" + p.Name
+	}
+	return p.Source + "\x00" + p.Name
+}
+
 func cacheKey(p provider.Package) string {
 	return pkgKey(p)
 }
@@ -1446,8 +1453,8 @@ func (m *model) clamp() {
 	l := m.layout()
 	m.railTop = m.railTopFor(l.bodyH - 2)
 	m.offset = scroll(m.offset, m.cursor, l.rows)
-	if p, ok := m.current(); ok && pkgKey(p) != m.selected {
-		m.selected, m.sel = pkgKey(p), nil
+	if p, ok := m.current(); ok && selectKey(p) != m.selected {
+		m.selected, m.sel = selectKey(p), nil
 		m.sidePart, m.sideCursor, m.sideOffset, m.bodyOffset, m.depCursor = 0, 0, 0, 0, 0
 	}
 	m.readLinks()
@@ -1472,7 +1479,7 @@ func (m *model) clamp() {
 // package took that row.
 func (m *model) reselect() {
 	for i, p := range m.rows() {
-		if pkgKey(p) == m.selected {
+		if selectKey(p) == m.selected {
 			m.cursor = i
 			return
 		}
