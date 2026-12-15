@@ -68,7 +68,7 @@ func New(cachePath string) *Client {
 	}
 }
 
-// RefreshCache makes the next lookups skip the on-disk cache for this run.
+// RefreshCache skips the on-disk cache for the CLI's single run; the TUI passes a per-lookup refresh flag instead.
 func (c *Client) RefreshCache() { c.noCache.Store(true) }
 
 func (c *Client) skipCache() bool { return c.noCache.Load() }

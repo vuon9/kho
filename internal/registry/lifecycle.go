@@ -55,13 +55,13 @@ func (c *Client) LifeFor(ctx context.Context, product, cycle string) (image.Life
 // LifeForVersion finds the cycle an installed version belongs to. A cycle can
 // be shorter or longer than the usual major.minor: endoflife.date lists Deno
 // 1.x as "1", and Ruby 2.0.0 as "2.0.0".
-func (c *Client) LifeForVersion(ctx context.Context, product, version string) (image.Life, error) {
+func (c *Client) LifeForVersion(ctx context.Context, product, version string, refresh bool) (image.Life, error) {
 	version = strings.TrimPrefix(strings.TrimSpace(version), "v")
 	if product == "" || version == "" {
 		return image.Life{}, nil
 	}
 	key := "life:" + product + "/@" + version
-	if c.Cache != nil && !c.skipCache() {
+	if c.Cache != nil && !refresh && !c.skipCache() {
 		if _, life, ok := c.Cache.Get(key); ok {
 			return life, nil
 		}

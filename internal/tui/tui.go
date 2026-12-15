@@ -30,12 +30,9 @@ func Run(log *history.Log, version, dir string, ask image.Asker) error {
 	ready, _ := provider.Detect()
 	m := newModel(ready, vuln.Path())
 	if l, ok := ask.(interface {
-		LifeForVersion(context.Context, string, string) (image.Life, error)
+		LifeForVersion(context.Context, string, string, bool) (image.Life, error)
 	}); ok {
 		m.miseLife = l.LifeForVersion
-	}
-	if r, ok := ask.(interface{ RefreshCache() }); ok {
-		m.refreshCache = r.RefreshCache
 	}
 	m.log, m.version, m.dir, m.imgAsk = log, version, dir, ask
 	// The docker row is part of the sidebar from the first frame, the way a
@@ -231,18 +228,17 @@ type model struct {
 	links   []provider.SkillLink
 	linksOf string
 
-	db           *vuln.DB
-	dbPath       string
-	scanning     int
-	secErr       error
-	miseErr      error
-	miseLife     func(context.Context, string, string) (image.Life, error)
-	refreshCache func()
-	miseLifeGen  int
-	advising     map[string]bool
-	log          *history.Log
-	vulns        map[string][]vuln.Advisory
-	depVulns     map[string][]depAdvisory
+	db          *vuln.DB
+	dbPath      string
+	scanning    int
+	secErr      error
+	miseErr     error
+	miseLife    func(context.Context, string, string, bool) (image.Life, error)
+	miseLifeGen int
+	advising    map[string]bool
+	log         *history.Log
+	vulns       map[string][]vuln.Advisory
+	depVulns    map[string][]depAdvisory
 
 	focus int
 	tab   int
@@ -551,7 +547,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, func() tea.Msg {
 			pkgs, err := p.Latest(context.Background(), pkgs)
 			return checkedMsg{p.Name(), pkgs, err}
-		}, m.secure(msg.pkgs, false), m.miseLifeCmd(msg.pkgs))
+		}, m.secure(msg.pkgs, false), m.miseLifeCmd(msg.pkgs, false))
 		m.reindex()
 	case checkedMsg:
 		lives := map[string]*provider.Lifecycle{}
@@ -1224,10 +1220,7 @@ func (m *model) press(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			all = append(all, pkgs...)
 		}
 		m.notice = "refreshing security data"
-		if m.refreshCache != nil {
-			m.refreshCache()
-		}
-		return tea.Batch(m.secure(all, true), m.miseLifeCmd(all)), false
+		return tea.Batch(m.secure(all, true), m.miseLifeCmd(all, true)), false
 	default:
 		m.move(key)
 	}

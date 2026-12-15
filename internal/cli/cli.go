@@ -70,7 +70,7 @@ type Env struct {
 	RefreshImages func()
 	SearchHub     func(context.Context, string, int) ([]registry.HubRepo, error)
 	// MiseLife asks endoflife.date about a mise tool's product and version.
-	MiseLife func(context.Context, string, string) (image.Life, error)
+	MiseLife func(context.Context, string, string, bool) (image.Life, error)
 }
 
 const Usage = `kho - one place for every package manager on your machine
@@ -248,7 +248,7 @@ func (env Env) secure(ctx context.Context, pkgs []provider.Package, refresh bool
 	if err := env.brew(ctx, pkgs, refresh); err != nil {
 		lookupErrs[lookupBrew] = err.Error()
 	}
-	lifeErrs, err := env.miseLife(ctx, pkgs)
+	lifeErrs, err := env.miseLife(ctx, pkgs, refresh)
 	if err != nil {
 		lookupErrs[lookupMise] = err.Error()
 	}
@@ -261,7 +261,7 @@ func (env Env) secure(ctx context.Context, pkgs []provider.Package, refresh bool
 // miseLife gives each mapped mise tool the endoflife.date line for its
 // installed cycle. An unmapped tool, or a cycle the page does not list, is
 // left without a Lifecycle and the report counts it as a gap.
-func (env Env) miseLife(ctx context.Context, pkgs []provider.Package) (map[string]error, error) {
+func (env Env) miseLife(ctx context.Context, pkgs []provider.Package, refresh bool) (map[string]error, error) {
 	if env.MiseLife == nil {
 		return nil, nil
 	}
@@ -285,7 +285,7 @@ func (env Env) miseLife(ctx context.Context, pkgs []provider.Package) (map[strin
 		k := cycleKey{product, version}
 		a, done := answers[k]
 		if !done {
-			a.life, a.err = env.MiseLife(ctx, product, version)
+			a.life, a.err = env.MiseLife(ctx, product, version, refresh)
 			answers[k] = a
 			if a.err != nil {
 				errs = append(errs, a.err)

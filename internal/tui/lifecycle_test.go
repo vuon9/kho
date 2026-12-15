@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,13 +19,13 @@ func TestMiseLifecycleShowsAsEOL(t *testing.T) {
 	m := loaded(t)
 	pkg := provider.Package{Source: "mise", Name: "node", Version: "22.1.0", Latest: "22.1.0"}
 	m.pkgs["mise"] = []provider.Package{pkg}
-	m.miseLife = func(_ context.Context, product, version string) (image.Life, error) {
+	m.miseLife = func(_ context.Context, product, version string, _ bool) (image.Life, error) {
 		if product != "nodejs" || version != "22.1.0" {
 			t.Errorf("lifecycle asked for %s/%s, want nodejs/22.1.0", product, version)
 		}
 		return image.Life{Cycle: "22", EOL: time.Date(2025, 4, 30, 0, 0, 0, 0, time.UTC), Found: true, Supported: "24"}, nil
 	}
-	cmd := m.miseLifeCmd([]provider.Package{pkg})
+	cmd := m.miseLifeCmd([]provider.Package{pkg}, false)
 	if cmd == nil {
 		t.Fatal("no lifecycle command for a mise package")
 	}
@@ -134,5 +135,28 @@ func TestMiseLifecycleRefreshClearsToolsWithoutALine(t *testing.T) {
 	m = update(t, m, miseLifeMsg{gen: m.miseLifeGen, failed: map[string]bool{}, err: errors.New("another tool failed")})
 	if got := m.pkgs["mise"][0].Lifecycle; got != nil {
 		t.Errorf("a tool with no line kept its old lifecycle: %+v", got)
+	}
+}
+
+func TestRefreshLifecycleIsOneShotInsideItsCommand(t *testing.T) {
+	m := loaded(t)
+	pkg := provider.Package{Source: "mise", Name: "node", Version: "22.1.0"}
+	m.pkgs["mise"] = []provider.Package{pkg}
+	var refreshes []bool
+	m.miseLife = func(_ context.Context, product, version string, refresh bool) (image.Life, error) {
+		refreshes = append(refreshes, refresh)
+		return image.Life{Cycle: "22", Found: true}, nil
+	}
+	m = press(t, m, "R")
+	if !slices.Equal(refreshes, []bool{true}) {
+		t.Fatalf("R asked lifecycle with refresh %v, want [true]", refreshes)
+	}
+	cmd := m.miseLifeCmd(m.pkgs["mise"], false)
+	if cmd == nil {
+		t.Fatal("no lifecycle command for a mise package")
+	}
+	m = update(t, m, cmd())
+	if !slices.Equal(refreshes, []bool{true, false}) {
+		t.Errorf("the next lookup used refresh %v, want false", refreshes)
 	}
 }

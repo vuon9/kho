@@ -15,7 +15,7 @@ import (
 	"github.com/vuon9/kho/internal/vuln"
 )
 
-func miseCheck(t *testing.T, pkgs []provider.Package, life func(context.Context, string, string) (image.Life, error), args ...string) (int, Report, string) {
+func miseCheck(t *testing.T, pkgs []provider.Package, life func(context.Context, string, string, bool) (image.Life, error), args ...string) (int, Report, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	env := Env{
@@ -46,7 +46,7 @@ func TestCheckMiseLifecycle(t *testing.T) {
 	tests := []struct {
 		id       string
 		pkgs     []provider.Package
-		life     func(context.Context, string, string) (image.Life, error)
+		life     func(context.Context, string, string, bool) (image.Life, error)
 		args     []string
 		code     int
 		safe     bool
@@ -74,7 +74,7 @@ func TestCheckMiseLifecycle(t *testing.T) {
 		},
 		{
 			id: "an unmapped tool is still not covered", pkgs: []provider.Package{helm},
-			life: func(context.Context, string, string) (image.Life, error) {
+			life: func(context.Context, string, string, bool) (image.Life, error) {
 				t.Error("endoflife.date was asked about an unmapped tool")
 				return image.Life{}, nil
 			},
@@ -86,7 +86,7 @@ func TestCheckMiseLifecycle(t *testing.T) {
 		},
 		{
 			id: "a cycle the page does not list is a gap", pkgs: []provider.Package{node},
-			life: func(context.Context, string, string) (image.Life, error) {
+			life: func(context.Context, string, string, bool) (image.Life, error) {
 				return image.Life{Cycle: "22"}, nil
 			},
 			code: ExitOK, safe: true, complete: true,
@@ -96,7 +96,7 @@ func TestCheckMiseLifecycle(t *testing.T) {
 		},
 		{
 			id: "a failed lifecycle lookup is an error and a gap", pkgs: []provider.Package{node},
-			life: func(context.Context, string, string) (image.Life, error) {
+			life: func(context.Context, string, string, bool) (image.Life, error) {
 				return image.Life{}, errors.New("endoflife.date is down")
 			},
 			args: []string{"--require-complete"},
@@ -122,9 +122,9 @@ func TestCheckMiseLifecycle(t *testing.T) {
 			life := tt.life
 			if life != nil {
 				inner := life
-				life = func(ctx context.Context, product, cycle string) (image.Life, error) {
+				life = func(ctx context.Context, product, cycle string, refresh bool) (image.Life, error) {
 					calls = append(calls, product+"/"+cycle)
-					return inner(ctx, product, cycle)
+					return inner(ctx, product, cycle, refresh)
 				}
 			}
 			code, r, _ := miseCheck(t, tt.pkgs, life, tt.args...)
@@ -189,8 +189,20 @@ func TestStructuralCoverageGapsStayInJSONButNotComplete(t *testing.T) {
 	}
 }
 
-func foundLife(l image.Life) func(context.Context, string, string) (image.Life, error) {
-	return func(context.Context, string, string) (image.Life, error) { return l, nil }
+func TestCheckRefreshPassesToTheLifecycleLookup(t *testing.T) {
+	var refreshes []bool
+	node := provider.Package{Source: "mise", Name: "node", Version: "22.1.0"}
+	_, _, _ = miseCheck(t, []provider.Package{node}, func(_ context.Context, _, _ string, refresh bool) (image.Life, error) {
+		refreshes = append(refreshes, refresh)
+		return image.Life{Cycle: "22", Found: true}, nil
+	}, "--refresh")
+	if !slices.Equal(refreshes, []bool{true}) {
+		t.Errorf("lifecycle lookup refresh %v, want [true]", refreshes)
+	}
+}
+
+func foundLife(l image.Life) func(context.Context, string, string, bool) (image.Life, error) {
+	return func(context.Context, string, string, bool) (image.Life, error) { return l, nil }
 }
 
 func TestRequireCompleteCanNameSources(t *testing.T) {
@@ -285,7 +297,7 @@ func TestScopedRequireCompleteIgnoresAnUnrelatedLookupFailure(t *testing.T) {
 			return map[string][]string{}, map[string]vuln.Advisory{}, nil
 		},
 		Audits: func(context.Context, map[string][]string) (map[string]vuln.SkillAudit, error) { return nil, nil },
-		MiseLife: func(context.Context, string, string) (image.Life, error) {
+		MiseLife: func(context.Context, string, string, bool) (image.Life, error) {
 			return image.Life{}, errors.New("endoflife.date is down")
 		},
 	}

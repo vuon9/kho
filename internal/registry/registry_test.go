@@ -171,7 +171,7 @@ func TestLifeForVersionMatchesTheLongestListedCycle(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {
-			life, err := c.LifeForVersion(context.Background(), "tool", tt.version)
+			life, err := c.LifeForVersion(context.Background(), "tool", tt.version, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -180,12 +180,35 @@ func TestLifeForVersionMatchesTheLongestListedCycle(t *testing.T) {
 			}
 		})
 	}
-	unknown, err := c.LifeForVersion(context.Background(), "tool", "4.0.0")
+	unknown, err := c.LifeForVersion(context.Background(), "tool", "4.0.0", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if unknown.Found {
 		t.Errorf("a version with no listed cycle was found: %+v", unknown)
+	}
+}
+
+func TestLifeForVersionRefreshIsOneShot(t *testing.T) {
+	asks := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asks++
+		fmt.Fprint(w, `[{"cycle":"1","eol":"2999-01-01","latest":"1.0.0"}]`)
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), LifeBase: srv.URL,
+		Cache: Open(filepath.Join(t.TempDir(), "images.json"), time.Hour)}
+	if _, err := c.LifeForVersion(context.Background(), "tool", "1.0.0", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.LifeForVersion(context.Background(), "tool", "1.0.0", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.LifeForVersion(context.Background(), "tool", "1.0.0", false); err != nil {
+		t.Fatal(err)
+	}
+	if asks != 2 {
+		t.Errorf("asked %d times, want one cold lookup, one refresh, then the cache", asks)
 	}
 }
 
