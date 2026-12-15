@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vuon9/kho/internal/image"
@@ -36,7 +37,7 @@ type Client struct {
 	Base     func(host string) string
 	LifeBase string
 	HubBase  string
-	NoCache  bool
+	noCache  atomic.Bool
 
 	mu      sync.Mutex
 	tokens  map[string]string
@@ -67,6 +68,11 @@ func New(cachePath string) *Client {
 	}
 }
 
+// RefreshCache skips the on-disk cache for the CLI's single run; the TUI passes a per-lookup refresh flag instead.
+func (c *Client) RefreshCache() { c.noCache.Store(true) }
+
+func (c *Client) skipCache() bool { return c.noCache.Load() }
+
 const manifestAccept = "application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json," +
 	"application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json"
 
@@ -77,7 +83,7 @@ func (c *Client) Remote(ctx context.Context, r image.Ref) (image.Remote, error) 
 		return image.Remote{}, nil
 	}
 	key := r.Canonical()
-	if c.Cache != nil && !c.NoCache {
+	if c.Cache != nil && !c.skipCache() {
 		if remote, life, ok := c.Cache.Get(key); ok {
 			_ = life
 			return remote, nil

@@ -128,7 +128,8 @@ func TestCheck(t *testing.T) {
 			return r.Safe && r.Summary.WithVulnerableDeps == 1 && r.VulnerableDeps[0].Dependency == "example.org/net@v0.50.0" && r.VulnerableDeps[0].FixedIn == "0.60.0"
 		}},
 		{"brew is reported as not covered", nil, nil, ExitOK, func(r Report) bool {
-			return len(r.NotCovered) == 1 && r.NotCovered[0] == "brew"
+			return len(r.NotCovered) == 1 && r.NotCovered[0] == "brew: 1 of 1 package not covered (Homebrew's scan did not run)" &&
+				len(r.Coverage) == 4 && r.Coverage[0].Source == "brew" && r.Coverage[0].Checked == 0 && r.Coverage[0].Gaps[0].Count == 1
 		}},
 	}
 	for _, tt := range tests {
@@ -338,11 +339,11 @@ func TestCheckSkillAudits(t *testing.T) {
 		want    result
 	}{
 		{"an audit that came back with an error still puts the scan at risk", []answer{{high, down}}, 1, nil,
-			result{ExitAtRisk, "", 1, []string{"pathmaker"}, map[string]string{"security": "skills.sh: down"}, false, high, map[string]time.Time{}}},
+			result{ExitAtRisk, "", 1, []string{"pathmaker"}, map[string]string{"skills audit": "skills.sh: down"}, false, high, map[string]time.Time{}}},
 		{"at risk wins over incomplete, and stderr still says what failed", []answer{{high, down}}, 1, []string{"--require-complete"},
-			result{ExitAtRisk, "scan was not complete: security failed: skills.sh: down", 1, []string{"pathmaker"}, map[string]string{"security": "skills.sh: down"}, false, high, map[string]time.Time{}}},
+			result{ExitAtRisk, "scan was not complete: skills audit failed: skills.sh: down", 1, []string{"pathmaker"}, map[string]string{"skills audit": "skills.sh: down"}, false, high, map[string]time.Time{}}},
 		{"a failed ask is incomplete", []answer{{nil, down}}, 1, []string{"--require-complete"},
-			result{ExitIncomplete, "scan was not complete: security failed: skills.sh: down", 1, nil, map[string]string{"security": "skills.sh: down"}, false, map[string]vuln.SkillAudit{}, map[string]time.Time{}}},
+			result{ExitIncomplete, "scan was not complete: skills audit failed: skills.sh: down", 1, nil, map[string]string{"skills audit": "skills.sh: down"}, false, map[string]vuln.SkillAudit{}, map[string]time.Time{}}},
 		{"a failed ask is asked again on the next scan", []answer{{nil, down}, {low, nil}}, 2, nil,
 			result{ExitOK, "", 2, nil, nil, true, low, map[string]time.Time{key: clock}}},
 		{"a scan with telemetry off leaves the skill due, so the next scan asks", []answer{{nil, nil}, {high, nil}}, 2, []string{"--require-complete"},
@@ -745,6 +746,39 @@ func TestCheckProjectImages(t *testing.T) {
 	}
 }
 
+func TestRequireImagesIgnoresPackageCoverage(t *testing.T) {
+	scan := project.Scan{Root: "/work/app", Projects: []project.Project{{Lockfiles: []project.Lockfile{
+		{Path: "composer.lock", Manager: "composer", Packages: []provider.Package{
+			{Source: "composer", Name: "anvil/kit", Version: "dev-main", Lockfile: "composer.lock"},
+		}},
+	}}}}
+	fresh := image.Ref{Image: "python:3.12-slim", Registry: "docker.io", Repo: "python", Tag: "3.12-slim",
+		File: "Dockerfile", Line: 1, Source: "dockerfile", State: image.Fresh, Presence: image.OnDisk}
+	tests := []struct {
+		id   string
+		args []string
+	}{
+		{"--require-images ignores a structural package gap", []string{"--require-images"}},
+		{"--require-complete ignores a structural package gap", []string{"--require-complete"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			got := projectImagesKho(t, scan, []image.Ref{fresh}, append([]string{"check", "--project", "--json"}, tt.args...)...)
+			var r Report
+			if err := json.Unmarshal([]byte(got.out), &r); err != nil {
+				t.Fatalf("not JSON: %v\n%s%s", err, got.out, got.err)
+			}
+			if got.code != ExitOK || !r.Complete {
+				t.Fatalf("exit %d complete %v\n%s%s", got.code, r.Complete, got.out, got.err)
+			}
+			if len(r.Coverage) != 1 || r.Coverage[0].Source != "composer" || r.Coverage[0].Checked != 0 ||
+				len(r.Coverage[0].Gaps) != 1 || r.Coverage[0].Gaps[0].Reason != "no OSV query for this version" {
+				t.Errorf("coverage %+v", r.Coverage)
+			}
+		})
+	}
+}
+
 func TestCheckProject(t *testing.T) {
 	lock := func(path string, pkgs ...provider.Package) project.Lockfile {
 		for i := range pkgs {
@@ -862,6 +896,34 @@ func TestCheckProjectFolder(t *testing.T) {
 	}
 }
 
+func TestPrintReportVerdict(t *testing.T) {
+	tests := []struct {
+		id     string
+		report Report
+		want   string
+	}{
+		{"two packages past their line", Report{Safe: false, Complete: true, Summary: Summary{EOL: 2}},
+			"⚠ at risk: 2 packages past their line"},
+		{"two images past their line", Report{Safe: false, Complete: true, Summary: Summary{ImagesEOL: 2}},
+			"⚠ at risk: 2 images past their line"},
+		{"a project with EOL packages keeps both parts", Report{Safe: false, Complete: true, Project: &ProjectReport{Root: "/work/app"}, Summary: Summary{EOL: 2, Vulnerable: 1}},
+			"⚠ at risk: 2 packages past their line, 1 vulnerable package"},
+		{"EOL, images, vulnerabilities and skills stay in one verdict", Report{Safe: false, Complete: true,
+			Summary: Summary{EOL: 2, ImagesEOL: 2, ImagesGone: 1, Vulnerable: 1, RiskySkills: 1}},
+			"⚠ at risk: 2 packages past their line, 2 images past their line, 1 image tag gone, 1 vulnerable package, 1 risky skill"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			var out bytes.Buffer
+			env := Env{Out: &out}
+			env.printReport(tt.report)
+			if !strings.Contains(out.String(), tt.want+"\n") {
+				t.Errorf("output lacks verdict %q:\n%s", tt.want, out.String())
+			}
+		})
+	}
+}
+
 func TestCheckProjectRefusesRequire(t *testing.T) {
 	got, _ := projectKho(t, project.Scan{}, nil, "check", "--project", "--require", "npm")
 	if got.code != ExitUsage || !strings.Contains(got.err, "use --require-complete") {
@@ -972,7 +1034,7 @@ func TestCheckBrewScan(t *testing.T) {
 			result: vuln.BrewResult{Checked: 2, Complete: false, Skipped: []string{"bramble"}},
 			scanOK: true, code: ExitOK,
 			check: func(r Report) bool {
-				return r.Safe && !r.Complete && slices.Contains(r.NotCovered, "brew/bramble (Homebrew found no source it could match)")
+				return r.Safe && !r.Complete && slices.Contains(r.NotCovered, "brew: 1 of 2 packages not covered (Homebrew found no source it could match)")
 			},
 		},
 		{
@@ -981,7 +1043,7 @@ func TestCheckBrewScan(t *testing.T) {
 				Findings: []vuln.BrewFinding{{Formula: "anvil", Version: "1.2.3", Advisories: []vuln.Advisory{fixed}}}},
 			scanOK: true, code: ExitOK,
 			check: func(r Report) bool {
-				return r.Safe && slices.Contains(r.NotCovered, "brew/anvil (from an untrusted tap)")
+				return r.Safe && slices.Contains(r.NotCovered, "brew: 1 of 1 package not covered (from an untrusted tap)")
 			},
 		},
 		{
@@ -989,7 +1051,7 @@ func TestCheckBrewScan(t *testing.T) {
 			err: provider.ErrBrewVulnsUnsupported, code: ExitOK,
 			check: func(r Report) bool {
 				return r.Safe && !r.Complete && len(r.Errors) == 0 &&
-					slices.Contains(r.NotCovered, "brew ("+provider.ErrBrewVulnsUnsupported.Error()+")")
+					slices.Contains(r.NotCovered, "brew: 1 of 1 package not covered ("+provider.ErrBrewVulnsUnsupported.Error()+")")
 			},
 		},
 		{
@@ -997,7 +1059,8 @@ func TestCheckBrewScan(t *testing.T) {
 			result: vuln.BrewResult{Checked: 1, Complete: true},
 			scanOK: true, code: ExitOK,
 			check: func(r Report) bool {
-				return r.Safe && r.Complete && slices.Contains(r.NotCovered, "cask (Homebrew scans formulae, not casks)")
+				return r.Safe && r.Complete && slices.Contains(r.NotCovered, "cask: 1 of 1 package not covered (Homebrew scans formulae, not casks)") &&
+					slices.ContainsFunc(r.Coverage, func(c Coverage) bool { return c.Source == "cask" && c.Checked == 0 && c.Total == 1 })
 			},
 		},
 	}
@@ -1091,7 +1154,7 @@ func TestRequireCompleteNamesHomebrewCoverage(t *testing.T) {
 	if code := Main(env, []string{"check", "--require-complete"}); code != ExitIncomplete {
 		t.Fatalf("exit %d, want %d", code, ExitIncomplete)
 	}
-	for _, want := range []string{"uv (uv not on PATH)", "brew (1 formula not covered)"} {
+	for _, want := range []string{"uv (uv not on PATH)", "brew: 1 of 1 package not covered (Homebrew found no source it could match)"} {
 		if !strings.Contains(errOut.String(), want) {
 			t.Errorf("stderr lacks %q:\n%s", want, errOut.String())
 		}

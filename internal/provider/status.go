@@ -21,6 +21,8 @@ func (p Package) LatestUnknown() bool { return strings.HasPrefix(p.Note, noteLat
 // Vulnerable and audit are decided by the caller, which holds the advisories.
 func StatusWord(p Package) string {
 	switch {
+	case p.Lifecycle != nil && p.Lifecycle.Ended:
+		return "eol"
 	case p.Pinned:
 		return "pinned"
 	case p.Outdated:

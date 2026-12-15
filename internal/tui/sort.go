@@ -47,6 +47,8 @@ func (m model) statusRank(p provider.Package) int {
 		return 0
 	case m.riskyAudit(p):
 		return 1
+	case p.Lifecycle != nil && p.Lifecycle.Ended:
+		return 2
 	case actionable(p):
 		return 2
 	case p.Pinned && p.Outdated:

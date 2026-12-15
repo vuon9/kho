@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -58,6 +59,61 @@ type Advisory struct {
 	Package   string    `json:"package"`
 	Ranges    []Range   `json:"ranges,omitempty"`
 	Versions  []string  `json:"versions,omitempty"`
+	// Affected keeps each OSV affected entry apart. One record can cover
+	// several releases of a distribution, each with its own fixed version.
+	Affected []Affected `json:"affected,omitempty"`
+	// Ecosystem is the scope For gave this copy. It chooses the version
+	// ordering used below; it is not kept in the cache.
+	Ecosystem string `json:"-"`
+}
+
+type Affected struct {
+	Ecosystem string   `json:"ecosystem"`
+	Package   string   `json:"package"`
+	Ranges    []Range  `json:"ranges,omitempty"`
+	Versions  []string `json:"versions,omitempty"`
+}
+
+// For returns the part of an advisory that belongs to one ecosystem package.
+// An advisory without affected entries was built by hand, or by Homebrew's
+// own scanner, and has only one package to speak about.
+func (a Advisory) For(ecosystem, name string) (Advisory, bool) {
+	if len(a.Affected) == 0 {
+		a.Ecosystem = ecosystem
+		return a, true
+	}
+	out := a
+	out.Ecosystem = ecosystem
+	out.Package = name
+	out.Ranges = nil
+	out.Versions = nil
+	matched := false
+	for _, af := range a.Affected {
+		if af.Ecosystem != ecosystem {
+			continue
+		}
+		match := af.Package == name
+		if ecosystem == PyPI {
+			match = NormalizePyPI(af.Package) == NormalizePyPI(name)
+		}
+		if !match {
+			continue
+		}
+		matched = true
+		out.Ranges = append(out.Ranges, af.Ranges...)
+		out.Versions = append(out.Versions, af.Versions...)
+	}
+	if !matched {
+		return Advisory{}, false
+	}
+	return out, true
+}
+
+var pypiSeparators = regexp.MustCompile(`[-_.]+`)
+
+// NormalizePyPI is a Python package's standard name (PEP 503): "Foo_Bar" becomes "foo-bar".
+func NormalizePyPI(name string) string {
+	return pypiSeparators.ReplaceAllString(strings.ToLower(name), "-")
 }
 
 func (a Advisory) URL() string {
@@ -77,15 +133,15 @@ func (a Advisory) Affects(version string) bool {
 	for _, r := range a.Ranges {
 		switch {
 		case r.Introduced != "":
-			if r.Introduced == "0" || Compare(version, r.Introduced) >= 0 {
+			if r.Introduced == "0" || a.compare(version, r.Introduced) >= 0 {
 				affected = true
 			}
 		case r.Fixed != "":
-			if Compare(version, r.Fixed) >= 0 {
+			if a.compare(version, r.Fixed) >= 0 {
 				affected = false
 			}
 		case r.LastAffected != "":
-			if Compare(version, r.LastAffected) > 0 {
+			if a.compare(version, r.LastAffected) > 0 {
 				affected = false
 			}
 		}
@@ -117,7 +173,7 @@ func (a Advisory) ClearAfter(version string) string {
 	version = Clean(version)
 	best := ""
 	for _, r := range a.Ranges {
-		if r.LastAffected != "" && Compare(r.LastAffected, version) >= 0 && (best == "" || Compare(r.LastAffected, best) < 0) {
+		if r.LastAffected != "" && a.compare(r.LastAffected, version) >= 0 && (best == "" || a.compare(r.LastAffected, best) < 0) {
 			best = r.LastAffected
 		}
 	}
@@ -128,11 +184,15 @@ func (a Advisory) FixedAfter(version string) string {
 	version = Clean(version)
 	best := ""
 	for _, r := range a.Ranges {
-		if r.Fixed != "" && Compare(r.Fixed, version) > 0 && (best == "" || Compare(r.Fixed, best) < 0) {
+		if r.Fixed != "" && a.compare(r.Fixed, version) > 0 && (best == "" || a.compare(r.Fixed, best) < 0) {
 			best = r.Fixed
 		}
 	}
 	return best
+}
+
+func (a Advisory) compare(x, y string) int {
+	return CompareFor(a.Ecosystem, x, y)
 }
 
 func Rank(severity string) int {
@@ -295,7 +355,8 @@ type osvRecord struct {
 	} `json:"database_specific"`
 	Affected []struct {
 		Package struct {
-			Name string `json:"name"`
+			Name      string `json:"name"`
+			Ecosystem string `json:"ecosystem"`
 		} `json:"package"`
 		Ranges []struct {
 			Type   string  `json:"type"`
@@ -323,6 +384,13 @@ func (r osvRecord) advisory() Advisory {
 		Published: r.Published,
 	}
 	for _, af := range r.Affected {
+		entry := Affected{Ecosystem: af.Package.Ecosystem, Package: af.Package.Name, Versions: af.Versions}
+		for _, rg := range af.Ranges {
+			if rg.Type != "GIT" {
+				entry.Ranges = append(entry.Ranges, rg.Events...)
+			}
+		}
+		a.Affected = append(a.Affected, entry)
 		a.Package = cmp.Or(a.Package, af.Package.Name)
 		a.Versions = append(a.Versions, af.Versions...)
 		for _, rg := range af.Ranges {
@@ -475,7 +543,9 @@ func History(ctx context.Context, ecosystem, name string) ([]Advisory, error) {
 			return nil, fmt.Errorf("osv: %w", err)
 		}
 		for _, r := range resp.Vulns {
-			advs = append(advs, r.advisory())
+			if a, ok := r.advisory().For(ecosystem, name); ok {
+				advs = append(advs, a)
+			}
 		}
 		if token = resp.NextPageToken; token == "" {
 			return advs, nil

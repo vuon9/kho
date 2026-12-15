@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 // A package past the lookup cap has no latest version, so it reads as
@@ -30,6 +31,8 @@ func TestStatusWord(t *testing.T) {
 		{"a project package with no lock", Package{Note: "no lock"}, "unverified"},
 		{"a package only another one needs", Package{Note: "only in npm"}, "unverified"},
 		{"a package whose latest kho could not read", Package{Note: "latest unknown"}, "unverified"},
+		{"an ended release line", Package{Version: "1.0", Latest: "1.0", Lifecycle: &Lifecycle{Ended: true, EOL: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)}}, "eol"},
+		{"a line that ends later is not eol yet", Package{Version: "1.0", Latest: "1.0", Lifecycle: &Lifecycle{EOL: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)}}, "ok"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {

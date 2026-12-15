@@ -23,6 +23,11 @@ type Life struct {
 	Cycle  string
 	EOL    time.Time
 	Latest string
+	// Ended says the line is already past its end of life when the source did
+	// not name a date. Found is false when the source lists no such cycle.
+	Ended     bool
+	Found     bool
+	Supported string
 }
 
 // A run with no network gets zero values rather than an error.
@@ -98,7 +103,7 @@ func Decide(r Ref, remote Remote, life Life, now time.Time) Ref {
 		r.State = Gone
 		return r
 	}
-	if !r.EOL.IsZero() && now.After(r.EOL) {
+	if life.Ended || (!r.EOL.IsZero() && now.After(r.EOL)) {
 		r.State = EOL
 		return r
 	}

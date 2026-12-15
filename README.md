@@ -21,7 +21,7 @@ https://github.com/user-attachments/assets/ddc277ea-5c91-493d-a01d-da8debc8c9b9
 ## What it does
 
 - **One list** of the machine's packages, a project's dependencies, and the images they name, with installed and latest versions.
-- **Advisory checks** from [OSV](https://osv.dev), Homebrew's own scanner and [skills.sh](https://skills.sh), with the version that fixes each finding.
+- **Advisory checks** from [OSV](https://osv.dev), Homebrew's own scanner and [skills.sh](https://skills.sh), plus [endoflife.date](https://endoflife.date) release lines for mise, with the version that fixes each finding.
 - **Find and install** packages the machine does not have yet.
 - **Nothing changes without a yes.** Install, upgrade and remove show the command first. A project is only ever read.
 
@@ -69,7 +69,7 @@ The CLI does the same from a script. JSON goes to stdout, everything else to std
 
 | Command | Does |
 |---|---|
-| `kho check [--json] [--refresh] [--require-complete] [--require uv,npm]` | the machine's packages and their advisories |
+| `kho check [--json] [--refresh] [--require-complete[=uv,npm]] [--require uv,npm]` | the machine's packages and their advisories |
 | `kho check --project [folder] [--prod-only] [--json] [--refresh] [--require-images]` | the same for a folder's lockfiles and images |
 | `kho search <query...> [--source brew,npm] [--limit N] [--json]` | find packages this machine does not have; `--source docker` finds images on Docker Hub |
 | `kho show <source>/<name> [--json]` | one package, with every advisory |
@@ -78,7 +78,7 @@ The CLI does the same from a script. JSON goes to stdout, everything else to std
 | `kho history [--json] [--changes] [-n N]` | the commands kho ran, newest first |
 | `kho list` | every package as JSON |
 
-`<source>` is `brew`, `cask`, `npm`, `composer`, `pipx`, `uv`, `go`, `mise` or `skills`. Exit codes: 0 ok or safe, 1 error, 2 usage, 3 at risk, 4 incomplete scan under `--require` or `--require-complete`. [skills/use-kho/SKILL.md](skills/use-kho/SKILL.md) documents every JSON field.
+The source names are `brew`, `cask`, `npm`, `composer`, `pipx`, `uv`, `mise`, `go`, `skills`, `dpkg` and `dnf`. Exit codes: 0 ok or safe, 1 error, 2 usage, 3 at risk, 4 incomplete scan under `--require` or `--require-complete`. [skills/use-kho/SKILL.md](skills/use-kho/SKILL.md) documents every JSON field.
 
 <details>
 <summary>Every status, and what it means</summary>
@@ -93,6 +93,7 @@ The CLI does the same from a script. JSON goes to stdout, everything else to std
 | `⚑ newer` | pinned, and a newer version exists anyway | edit the pin |
 | `⚠ 3 vulns` | known advisories affect the installed version | run the `fix:` line under it |
 | `⚠ audit` | the skill failed a skills.sh audit | read the report on its Security tab |
+| `⚠ EOL` | the release line is past its end of life | move to a supported line |
 | `◌ no lock` | a project package no lockfile pins | add it to the lockfile |
 | `◌ unmanaged` | installed, but no lockfile knows it | nothing, it is informational |
 | `?` | kho could not read the latest version | `--refresh` asks again |
@@ -120,14 +121,16 @@ The CLI does the same from a script. JSON goes to stdout, everything else to std
 | Composer | ✓ | ✓ | ✓ | OSV, plus every dependency |
 | Go | ✓ | ✓ | ✓ | OSV, plus every module built in |
 | uv | ✓ | ✓ | ✓ | OSV |
+| dpkg (Debian, Ubuntu) | ✓ |  |  | OSV, scoped to the distribution release |
 | Docker images | ✓ | ✓ | ✓ | trivy, on request |
 | Homebrew | ✓ |  | ✓ | Homebrew's own scan, formulae only |
 | pipx | ✓ |  | ✓ | OSV |
 | Agent skills | ✓ |  | ✓ | skills.sh audits (Gen, Socket, Snyk) |
 | Cargo, pip, Poetry |  | ✓ |  | OSV |
-| mise | ✓ |  |  | not covered yet |
+| dnf (Fedora 41 and later) | ✓ |  |  | not covered: OSV has no Fedora ecosystem |
+| mise | ✓ |  |  | endoflife.date release lines, no OSV |
 
-Rows go from the most supported to the least. kho reads the managers' own JSON output for the machine, and parses a project's lockfiles itself so it never runs a project's code. Go and Python keyword searches go through GitHub's repository search, so they are best effort. A Go query can also be a module path or a pkg.go.dev URL, a Python query a pypi.org page, a skill an `owner/repo/skill` path, and an image a hub.docker.com page. Image search covers public Docker Hub images only.
+Rows go from the most supported to the least. kho reads each manager's own output for the machine (its JSON where it has one, `dpkg-query` fields otherwise), and parses a project's lockfiles itself so it never runs a project's code. Go and Python keyword searches go through GitHub's repository search, so they are best effort. A Go query can also be a module path or a pkg.go.dev URL, a Python query a pypi.org page, a skill an `owner/repo/skill` path, and an image a hub.docker.com page. Image search covers public Docker Hub images only.
 
 ## For agents
 
@@ -152,7 +155,7 @@ on this machine. Send me the report the skill describes. Never change anything
 from the task; I'll approve updates in a conversation.
 ```
 
-`--require uv,npm` fails only when a named source could not be read; `--require-complete` fails whenever anything was skipped.
+`--require uv,npm` fails only when a named source could not be read. Bare `--require-complete` fails when anything was skipped, failed, or left unchecked that a scan could cover; permanent gaps such as casks and Fedora stay in `coverage` and `notCovered`. Name sources (`--require-complete=uv,npm`) to require only those.
 
 </details>
 
@@ -165,7 +168,7 @@ To check versions and advisories, kho asks the services below about the packages
 
 | Where | What it learns | Asked by |
 |---|---|---|
-| OSV (`api.osv.dev`) | names and versions of npm, PyPI, Go, Packagist and crates.io packages and their dependencies, including every package in a project's lockfiles; and, through `brew vulns`, the source repository and tag of each installed Homebrew formula and of a formula you select in search results | kho |
+| OSV (`api.osv.dev`) | names and versions of npm, PyPI, Go, Packagist, crates.io and dpkg source packages, with the distribution release for dpkg; packages' dependencies, including every package in a project's lockfiles; and, through `brew vulns`, the source repository and tag of each installed Homebrew formula and of a formula you select in search results | kho |
 | PyPI (`pypi.org`) | names of pipx and uv packages, of Python search results and exact-name lookups, and of a project's direct Python dependencies | kho |
 | Go module proxy (`proxy.golang.org`) | module paths of `go install` binaries, and of a project's direct Go modules | kho |
 | GitHub API (`api.github.com`) | repositories of skills and of packages that link one; repositories matching a Go or Python search, their file trees, and a new skill's SKILL.md; for a Homebrew finding fixed by a commit, that commit and the formula's releases | kho |
@@ -177,7 +180,7 @@ To check versions and advisories, kho asks the services below about the packages
 | mise's sources | names of mise tools | `mise outdated`, `mise ls-remote` |
 | Docker Hub API (`hub.docker.com`) | tag names, digests and push dates of an image's release line; the words you search for on the docker panel or with `--source docker`, and the tags of a result you open | kho |
 | Docker registries (`mirror.gcr.io`, then `public.ecr.aws`, then `registry-1.docker.io`, or the registry a reference names) | which image a reference points to: its manifest and config, never a layer; and before a pull, whether a mirror has the tag, so docker pulls it from there instead of Docker Hub | kho, and `docker pull` |
-| endoflife.date | the product and release line of an image | kho |
+| endoflife.date | the product and release line of an image, and the product and cycle of a mise tool | kho |
 | trivy's sources | the image it scans, and its own vulnerability database | trivy, when you open an image's Security tab |
 
 Homebrew answers version questions from its local copy of its package list.

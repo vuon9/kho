@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -117,8 +118,97 @@ func TestLife(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !life.EOL.Equal(time.Date(2025, 10, 31, 0, 0, 0, 0, time.UTC)) || life.Latest != "3.9.23" {
+	if !life.EOL.Equal(time.Date(2025, 10, 31, 0, 0, 0, 0, time.UTC)) || life.Latest != "3.9.23" || !life.Found {
 		t.Errorf("life %+v", life)
+	}
+}
+
+func TestLifeEndsWithoutADateAndNamesASupportedLine(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"cycle":"3.12","eol":"2999-10-31","latest":"3.12.16"},{"cycle":"3.11","eol":true,"latest":"3.11.9"},{"cycle":"3.9","eol":"2000-10-31","latest":"3.9.23"}]`)
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), LifeBase: srv.URL}
+	life, err := c.LifeFor(context.Background(), "python", "3.11")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !life.Found || !life.Ended || !life.EOL.IsZero() || life.Latest != "3.11.9" || life.Supported != "3.12" {
+		t.Errorf("life %+v, want an ended line with 3.12 supported", life)
+	}
+	unknown, err := c.LifeFor(context.Background(), "python", "3.5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unknown.Found {
+		t.Errorf("a cycle the page does not list was found: %+v", unknown)
+	}
+}
+
+func TestLifeForVersionMatchesTheLongestListedCycle(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[
+			{"cycle":"8","eol":"2999-01-01","latest":"8.0.1"},
+			{"cycle":"3.1","eol":"2999-01-01","latest":"3.1.5"},
+			{"cycle":"3","eol":"2000-01-01","latest":"3.0.0"},
+			{"cycle":"22","eol":"2999-01-01","latest":"22.11.1"},
+			{"cycle":"1","eol":"2999-01-01","latest":"1.46.4"},
+			{"cycle":"2.0.0","eol":"2999-01-01","latest":"2.0.0"},
+			{"cycle":"2","eol":"2999-01-01","latest":"2.9.0"}]`)
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), LifeBase: srv.URL}
+	tests := []struct {
+		id      string
+		version string
+		cycle   string
+	}{
+		{"a two-part dotnet cycle", "3.1.404", "3.1"},
+		{"a one-part dotnet cycle", "8.0.1", "8"},
+		{"deno 1.x is cycle 1", "1.46.3", "1"},
+		{"ruby 2.0.0 is its own cycle", "2.0.0", "2.0.0"},
+		{"node uses its major line", "22.11.0", "22"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			life, err := c.LifeForVersion(context.Background(), "tool", tt.version, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !life.Found || life.Cycle != tt.cycle {
+				t.Errorf("life = %+v, want cycle %q", life, tt.cycle)
+			}
+		})
+	}
+	unknown, err := c.LifeForVersion(context.Background(), "tool", "4.0.0", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unknown.Found {
+		t.Errorf("a version with no listed cycle was found: %+v", unknown)
+	}
+}
+
+func TestLifeForVersionRefreshIsOneShot(t *testing.T) {
+	asks := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asks++
+		fmt.Fprint(w, `[{"cycle":"1","eol":"2999-01-01","latest":"1.0.0"}]`)
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), LifeBase: srv.URL,
+		Cache: Open(filepath.Join(t.TempDir(), "images.json"), time.Hour)}
+	if _, err := c.LifeForVersion(context.Background(), "tool", "1.0.0", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.LifeForVersion(context.Background(), "tool", "1.0.0", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.LifeForVersion(context.Background(), "tool", "1.0.0", false); err != nil {
+		t.Fatal(err)
+	}
+	if asks != 2 {
+		t.Errorf("asked %d times, want one cold lookup, one refresh, then the cache", asks)
 	}
 }
 
@@ -142,6 +232,16 @@ func TestCacheRoundTrip(t *testing.T) {
 	expired := Open(path, 0)
 	if _, _, ok := expired.Get("docker.io/library/python:3.12-slim"); ok {
 		t.Error("a zero TTL should expire an entry")
+	}
+}
+
+func TestOldImageCacheIsDropped(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "images.json")
+	if err := os.WriteFile(path, []byte(`{"entries":{"life:python/3.12":{"life":{"Cycle":"3.12"},"at":"2026-11-03T12:00:00Z"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := Open(path, time.Hour).Get("life:python/3.12"); ok {
+		t.Error("a cache without the current format was kept")
 	}
 }
 

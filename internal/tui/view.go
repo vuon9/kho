@@ -218,8 +218,8 @@ func (m model) activity() string {
 	if len(busy) > 0 {
 		return m.spin() + faint().Render(" checking "+strings.Join(busy, ", ")+" ")
 	}
-	if m.secErr != nil {
-		return red().Render("security check failed: "+m.secErr.Error()) + " "
+	if err := m.securityErr(); err != nil {
+		return red().Render("security check failed: "+err.Error()) + " "
 	}
 	var last time.Time
 	for _, t := range m.db.Checked {
@@ -638,6 +638,8 @@ func (m model) statusCell(p provider.Package) string {
 		return red().Render(fmt.Sprintf("⚠ %d vulns", n))
 	case m.riskyAudit(p):
 		return red().Render("⚠ audit")
+	case p.Lifecycle != nil && p.Lifecycle.Ended:
+		return red().Render("⚠ EOL")
 	case p.Pinned && p.Outdated:
 		return cyan().Render("⚑ newer")
 	case p.Pinned:

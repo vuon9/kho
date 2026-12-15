@@ -9,6 +9,9 @@ import (
 
 // OSV has no database for Homebrew formulae, mise tools or skills.
 func Ecosystem(p Package) string {
+	if p.OSVEcosystem != "" {
+		return p.OSVEcosystem
+	}
 	switch p.Source {
 	case "npm":
 		return vuln.NPM
@@ -34,8 +37,6 @@ func OSVName(p Package) string {
 	}
 	return p.Name
 }
-
-var pypiSeparators = regexp.MustCompile(`[-_.]+`)
 
 var brewRevision = regexp.MustCompile(`_\d+$`)
 
@@ -67,13 +68,17 @@ func Coverage(p Package) string {
 	if p.Source == "cask" {
 		return "Homebrew scans formulae, not casks"
 	}
+	if p.Source == "dpkg" && p.OSVEcosystem == "" {
+		return "OSV has no ecosystem for this distribution release"
+	}
+	if p.Source == "dnf" {
+		return "OSV has no Fedora ecosystem"
+	}
 	return ""
 }
 
-// NormalizePyPI is a Python package's standard name (PEP 503), the form OSV
-// and PyPI index it under: "Foo_Bar" becomes "foo-bar".
 func NormalizePyPI(name string) string {
-	return pypiSeparators.ReplaceAllString(strings.ToLower(name), "-")
+	return vuln.NormalizePyPI(name)
 }
 
 // A Go module built from a local checkout has "(devel)" or no version at all.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"sort"
 	"time"
@@ -32,6 +33,21 @@ type Package struct {
 	Dev      bool   `json:"dev,omitempty"`
 	// Via starts with the direct package.
 	Via []string `json:"via,omitempty"`
+	// Binaries are the installed binary packages that come from this source
+	// package. Only system providers group packages this way.
+	Binaries []string `json:"binaries,omitempty"`
+	// OSVEcosystem is the release-scoped OSV ecosystem for a system package,
+	// as in Debian:12. Other sources use Ecosystem's switch.
+	OSVEcosystem string `json:"-"`
+	// Lifecycle is the release line endoflife.date gave for this package.
+	// A nil value means no line was found, never that the line is supported.
+	Lifecycle *Lifecycle `json:"lifecycle,omitempty"`
+}
+
+type Lifecycle struct {
+	EOL       time.Time `json:"eol,omitzero"`
+	Ended     bool      `json:"ended,omitempty"`
+	Supported string    `json:"supported,omitempty"`
 }
 
 type Dep struct {
@@ -69,7 +85,7 @@ func ProviderOf(p Package) string {
 }
 
 func All() []Provider {
-	return []Provider{Brew{}, Npm{}, Composer{}, Pipx{}, Uv{}, GoBin{}, Mise{}, Skills{}}
+	return []Provider{Brew{}, Npm{}, Composer{}, Pipx{}, Uv{}, GoBin{}, Mise{}, Skills{}, Dpkg{}, Dnf{}}
 }
 
 // A provider that is left out of a scan reads as "nothing installed", which hides the packages it would have
@@ -77,6 +93,9 @@ func All() []Provider {
 func Detect() (ready []Provider, skipped map[string]string) {
 	skipped = map[string]string{}
 	for _, p := range All() {
+		if a, ok := p.(interface{ Applies() bool }); ok && !a.Applies() {
+			continue
+		}
 		if why := p.Missing(); why != "" {
 			skipped[p.Name()] = why
 		} else {
@@ -103,10 +122,17 @@ var Record = func(command []string, took time.Duration, err error) {}
 // run returns stdout even when the command exits non-zero, because
 // `npm outdated` exits 1 whenever it finds something.
 func run(ctx context.Context, name string, args ...string) (out []byte, err error) {
+	return runEnv(ctx, nil, name, args...)
+}
+
+// runEnv is run with extra environment variables, such as a C locale so a
+// tool's machine-readable output does not depend on the user's language.
+func runEnv(ctx context.Context, env []string, name string, args ...string) (out []byte, err error) {
 	start := time.Now()
 	defer func() { Record(append([]string{name}, args...), time.Since(start), err) }()
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
 	var exit *exec.ExitError

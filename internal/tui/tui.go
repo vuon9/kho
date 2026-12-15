@@ -29,6 +29,11 @@ import (
 func Run(log *history.Log, version, dir string, ask image.Asker) error {
 	ready, _ := provider.Detect()
 	m := newModel(ready, vuln.Path())
+	if l, ok := ask.(interface {
+		LifeForVersion(context.Context, string, string, bool) (image.Life, error)
+	}); ok {
+		m.miseLife = l.LifeForVersion
+	}
 	m.log, m.version, m.dir, m.imgAsk = log, version, dir, ask
 	// The docker row is part of the sidebar from the first frame, the way a
 	// provider's row is, and spins until its images are read.
@@ -223,14 +228,17 @@ type model struct {
 	links   []provider.SkillLink
 	linksOf string
 
-	db       *vuln.DB
-	dbPath   string
-	scanning int
-	secErr   error
-	advising map[string]bool
-	log      *history.Log
-	vulns    map[string][]vuln.Advisory
-	depVulns map[string][]depAdvisory
+	db          *vuln.DB
+	dbPath      string
+	scanning    int
+	secErr      error
+	miseErr     error
+	miseLife    func(context.Context, string, string, bool) (image.Life, error)
+	miseLifeGen int
+	advising    map[string]bool
+	log         *history.Log
+	vulns       map[string][]vuln.Advisory
+	depVulns    map[string][]depAdvisory
 
 	focus int
 	tab   int
@@ -469,15 +477,23 @@ func (m model) provider(name string) provider.Provider {
 
 func pkgKey(p provider.Package) string {
 	// A lockfile can hold two versions of one package, and two lockfiles the
-	// same one, so a project package is known by all three.
+	// same one, so a project package is known by all three. A system source
+	// package can also be installed at two versions at once.
 	if p.Lockfile != "" {
 		return p.Lockfile + "\x00" + p.Name + "\x00" + p.Version
+	}
+	return p.Source + "\x00" + p.Name + "\x00" + p.Version
+}
+
+func selectKey(p provider.Package) string {
+	if p.Lockfile != "" {
+		return p.Lockfile + "\x00" + p.Name
 	}
 	return p.Source + "\x00" + p.Name
 }
 
 func cacheKey(p provider.Package) string {
-	return pkgKey(p) + "\x00" + p.Version
+	return pkgKey(p)
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -531,9 +547,20 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, func() tea.Msg {
 			pkgs, err := p.Latest(context.Background(), pkgs)
 			return checkedMsg{p.Name(), pkgs, err}
-		}, m.secure(msg.pkgs, false))
+		}, m.secure(msg.pkgs, false), m.miseLifeCmd(msg.pkgs, false))
 		m.reindex()
 	case checkedMsg:
+		lives := map[string]*provider.Lifecycle{}
+		for _, p := range m.pkgs[msg.name] {
+			if p.Lifecycle != nil {
+				lives[cacheKey(p)] = p.Lifecycle
+			}
+		}
+		for i := range msg.pkgs {
+			if life := lives[cacheKey(msg.pkgs[i])]; life != nil {
+				msg.pkgs[i].Lifecycle = life
+			}
+		}
 		m.pkgs[msg.name] = msg.pkgs
 		if msg.err != nil {
 			m.errs[msg.name] = msg.err
@@ -653,6 +680,26 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			doc, err := provider.ReadRemoteSkill(context.Background(), p)
 			return docMsg{msg.key, doc, err}
 		})
+	case miseLifeMsg:
+		if msg.gen != m.miseLifeGen {
+			break
+		}
+		m.miseErr = msg.err
+		if pkgs, ok := m.pkgs["mise"]; ok {
+			for i := range pkgs {
+				key := cacheKey(pkgs[i])
+				if life, ok := msg.lives[key]; ok {
+					pkgs[i].Lifecycle = life
+					continue
+				}
+				if msg.failed[key] || msg.failed == nil && msg.err != nil {
+					continue
+				}
+				pkgs[i].Lifecycle = nil
+			}
+			m.pkgs["mise"] = pkgs
+		}
+		m.reindex()
 	case scanMsg:
 		m.scanning--
 		m.secErr = msg.err
@@ -859,6 +906,10 @@ func securityQuery(p provider.Package) (vuln.Query, bool) {
 		return q, true
 	}
 	return provider.BrewQuery(p)
+}
+
+func (m model) securityErr() error {
+	return errors.Join(m.secErr, m.miseErr)
 }
 
 func (m model) coverage(p provider.Package) string {
@@ -1169,7 +1220,7 @@ func (m *model) press(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			all = append(all, pkgs...)
 		}
 		m.notice = "refreshing security data"
-		return m.secure(all, true), false
+		return tea.Batch(m.secure(all, true), m.miseLifeCmd(all, true)), false
 	default:
 		m.move(key)
 	}
@@ -1395,8 +1446,8 @@ func (m *model) clamp() {
 	l := m.layout()
 	m.railTop = m.railTopFor(l.bodyH - 2)
 	m.offset = scroll(m.offset, m.cursor, l.rows)
-	if p, ok := m.current(); ok && pkgKey(p) != m.selected {
-		m.selected, m.sel = pkgKey(p), nil
+	if p, ok := m.current(); ok && selectKey(p) != m.selected {
+		m.selected, m.sel = selectKey(p), nil
 		m.sidePart, m.sideCursor, m.sideOffset, m.bodyOffset, m.depCursor = 0, 0, 0, 0, 0
 	}
 	m.readLinks()
@@ -1421,7 +1472,7 @@ func (m *model) clamp() {
 // package took that row.
 func (m *model) reselect() {
 	for i, p := range m.rows() {
-		if pkgKey(p) == m.selected {
+		if selectKey(p) == m.selected {
 			m.cursor = i
 			return
 		}
