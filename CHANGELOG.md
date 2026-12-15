@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.20](https://github.com/vuon9/kho/compare/v0.1.19...v0.1.20) (2026-12-15)
+
+
+### Features
+
+* check Linux system packages and close coverage gaps ([#83](https://github.com/vuon9/kho/issues/83)) ([48b7a22](https://github.com/vuon9/kho/commit/48b7a222446d0af2cfe2f7ec3244b12df419c244))
+
+
+### Documentation
+
+* bring the homepage in line with Linux packages and mise EOL ([#86](https://github.com/vuon9/kho/issues/86)) ([ca0ce82](https://github.com/vuon9/kho/commit/ca0ce822ce1d62d820088d4f37281d6ae48951f3))
+* match the README headline and image alt to the homepage ([#88](https://github.com/vuon9/kho/issues/88)) ([110ff04](https://github.com/vuon9/kho/commit/110ff04b5fd01bbcc162a75afccb7a04ce878a77))
+* refresh the homepage around an editorial type system ([#87](https://github.com/vuon9/kho/issues/87)) ([4108d39](https://github.com/vuon9/kho/commit/4108d39eb7996c3da02d92826bcfe05d7df1a7cb))
+
 ## [0.1.19](https://github.com/vuon9/kho/compare/v0.1.18...v0.1.19) (2026-11-25)
 
 
