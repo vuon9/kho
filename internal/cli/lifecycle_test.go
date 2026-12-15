@@ -102,7 +102,10 @@ func TestCheckMiseLifecycle(t *testing.T) {
 			args: []string{"--require-complete"},
 			code: ExitIncomplete, safe: true, complete: false,
 			check: func(r Report) bool {
-				return r.Errors["mise lifecycle"] == "endoflife.date is down" && len(r.EOL) == 0
+				return r.Errors["mise lifecycle"] == "endoflife.date is down" && len(r.EOL) == 0 &&
+					len(r.Coverage) == 1 && r.Coverage[0].Checked == 0 && len(r.Coverage[0].Gaps) == 1 &&
+					r.Coverage[0].Gaps[0].Reason == "endoflife.date lookup failed" &&
+					slices.Contains(r.NotCovered, "mise: 1 of 1 package not covered (endoflife.date lookup failed)")
 			},
 		},
 		{

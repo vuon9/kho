@@ -209,7 +209,7 @@ func (env Env) gather(ctx context.Context, latest bool) ([]provider.Package, map
 	return all, errs
 }
 
-func (env Env) secure(ctx context.Context, pkgs []provider.Package, refresh bool) map[string]string {
+func (env Env) secure(ctx context.Context, pkgs []provider.Package, refresh bool) (map[string]string, map[string]error) {
 	var queries []vuln.Query
 	bySource := map[string][]string{}
 	for _, p := range pkgs {
@@ -248,21 +248,22 @@ func (env Env) secure(ctx context.Context, pkgs []provider.Package, refresh bool
 	if err := env.brew(ctx, pkgs, refresh); err != nil {
 		lookupErrs[lookupBrew] = err.Error()
 	}
-	if err := env.miseLife(ctx, pkgs); err != nil {
+	lifeErrs, err := env.miseLife(ctx, pkgs)
+	if err != nil {
 		lookupErrs[lookupMise] = err.Error()
 	}
 	if env.DBPath != "" {
 		env.DB.Save(env.DBPath)
 	}
-	return lookupErrs
+	return lookupErrs, lifeErrs
 }
 
 // miseLife gives each mapped mise tool the endoflife.date line for its
 // installed cycle. An unmapped tool, or a cycle the page does not list, is
 // left without a Lifecycle and the report counts it as a gap.
-func (env Env) miseLife(ctx context.Context, pkgs []provider.Package) error {
+func (env Env) miseLife(ctx context.Context, pkgs []provider.Package) (map[string]error, error) {
 	if env.MiseLife == nil {
-		return nil
+		return nil, nil
 	}
 	type cycleKey struct{ product, version string }
 	type answer struct {
@@ -270,6 +271,7 @@ func (env Env) miseLife(ctx context.Context, pkgs []provider.Package) error {
 		err  error
 	}
 	answers := map[cycleKey]answer{}
+	failed := map[string]error{}
 	var errs []error
 	for i := range pkgs {
 		p := &pkgs[i]
@@ -290,12 +292,15 @@ func (env Env) miseLife(ctx context.Context, pkgs []provider.Package) error {
 			}
 		}
 		if a.err != nil || !a.life.Found {
+			if a.err != nil {
+				failed[packageKey(*p)] = a.err
+			}
 			continue
 		}
 		p.Lifecycle = &provider.Lifecycle{EOL: a.life.EOL, Supported: a.life.Supported,
 			Ended: a.life.Ended || (!a.life.EOL.IsZero() && env.Now().After(a.life.EOL))}
 	}
-	return errors.Join(errs...)
+	return failed, errors.Join(errs...)
 }
 
 // A brew too old for `brew vulns` is recorded as a coverage gap, not as an error.
@@ -503,7 +508,7 @@ func (env Env) finding(p provider.Package, advs []vuln.Advisory) Finding {
 	return f
 }
 
-func (env Env) report(pkgs []provider.Package, errs map[string]string) Report {
+func (env Env) report(pkgs []provider.Package, errs map[string]string, lifeErrs map[string]error) Report {
 	r := Report{Kho: env.Version, CheckedAt: env.Now(), Errors: errs, Skipped: env.Skipped,
 		Vulnerable: []Finding{}, VulnerableDeps: []Finding{}, RiskySkills: []RiskySkill{}, Outdated: []Outdated{},
 		NotCovered: []string{}, Coverage: []Coverage{}}
@@ -563,6 +568,8 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string) Report {
 		case p.Source == "mise":
 			if p.Lifecycle != nil {
 				count(p, "", false)
+			} else if lifeErrs[packageKey(p)] != nil {
+				count(p, miseLookupFailed, false)
 			} else {
 				count(p, miseGapReason(p), true)
 			}
@@ -656,6 +663,11 @@ func (t *coverageTally) coverage(source string) Coverage {
 }
 
 const brewNotScanned = "Homebrew's scan did not run"
+const miseLookupFailed = "endoflife.date lookup failed"
+
+func packageKey(p provider.Package) string {
+	return p.Source + "\x00" + p.Name + "\x00" + p.Version
+}
 
 func gapReason(p provider.Package) string {
 	if why := provider.Coverage(p); why != "" {
@@ -862,10 +874,11 @@ func (env Env) check(args []string) int {
 		env.RefreshImages()
 	}
 	pkgs, errs := env.inventory(ctx)
-	for key, why := range env.secure(ctx, pkgs, *refresh) {
+	secErrs, lifeErrs := env.secure(ctx, pkgs, *refresh)
+	for key, why := range secErrs {
 		errs[key] = why
 	}
-	r := env.report(pkgs, errs)
+	r := env.report(pkgs, errs, lifeErrs)
 	if *asJSON {
 		env.printJSON(r)
 	} else {
@@ -994,7 +1007,8 @@ func (env Env) checkProject(args []string, refresh, prodOnly, asJSON, requireCom
 		unread = append(unread, dir+" (kho doesn't look deeper than this)")
 	}
 	pkgs = env.Latest(ctx, pkgs)
-	for key, why := range env.secure(ctx, pkgs, refresh) {
+	secErrs, lifeErrs := env.secure(ctx, pkgs, refresh)
+	for key, why := range secErrs {
 		errs[key] = why
 	}
 	if refresh && env.RefreshImages != nil {
@@ -1004,7 +1018,7 @@ func (env Env) checkProject(args []string, refresh, prodOnly, asJSON, requireCom
 	for k, v := range imageErrs {
 		errs[k] = v
 	}
-	r := env.report(pkgs, errs)
+	r := env.report(pkgs, errs, lifeErrs)
 	r.Images = refs
 	r.Summary.Images = len(refs)
 	for _, ref := range refs {
@@ -1325,7 +1339,7 @@ func (env Env) show(args []string) int {
 	one := []provider.Package{p}
 	env.secure(ctx, one, false)
 	p = one[0]
-	r := env.report(one, nil)
+	r := env.report(one, nil, nil)
 	d := Detail{Package: p, Advisories: []Advisory{}, VulnerableDeps: r.VulnerableDeps}
 	if len(r.Vulnerable) > 0 {
 		d.Advisories, d.Fix = r.Vulnerable[0].Advisories, r.Vulnerable[0].Fix
