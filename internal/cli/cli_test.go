@@ -896,6 +896,34 @@ func TestCheckProjectFolder(t *testing.T) {
 	}
 }
 
+func TestPrintReportVerdict(t *testing.T) {
+	tests := []struct {
+		id     string
+		report Report
+		want   string
+	}{
+		{"two packages past their line", Report{Safe: false, Complete: true, Summary: Summary{EOL: 2}},
+			"⚠ at risk: 2 packages past their line"},
+		{"two images past their line", Report{Safe: false, Complete: true, Summary: Summary{ImagesEOL: 2}},
+			"⚠ at risk: 2 images past their line"},
+		{"a project with EOL packages keeps both parts", Report{Safe: false, Complete: true, Project: &ProjectReport{Root: "/work/app"}, Summary: Summary{EOL: 2, Vulnerable: 1}},
+			"⚠ at risk: 2 packages past their line, 1 vulnerable package"},
+		{"EOL, images, vulnerabilities and skills stay in one verdict", Report{Safe: false, Complete: true,
+			Summary: Summary{EOL: 2, ImagesEOL: 2, ImagesGone: 1, Vulnerable: 1, RiskySkills: 1}},
+			"⚠ at risk: 2 packages past their line, 2 images past their line, 1 image tag gone, 1 vulnerable package, 1 risky skill"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			var out bytes.Buffer
+			env := Env{Out: &out}
+			env.printReport(tt.report)
+			if !strings.Contains(out.String(), tt.want+"\n") {
+				t.Errorf("output lacks verdict %q:\n%s", tt.want, out.String())
+			}
+		})
+	}
+}
+
 func TestCheckProjectRefusesRequire(t *testing.T) {
 	got, _ := projectKho(t, project.Scan{}, nil, "check", "--project", "--require", "npm")
 	if got.code != ExitUsage || !strings.Contains(got.err, "use --require-complete") {

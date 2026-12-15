@@ -1130,32 +1130,7 @@ func (env Env) printReport(r Report) {
 		verdict = "✓ safe: no known advisories affect what the lockfiles pin"
 	}
 	if !r.Safe {
-		verdict = "⚠ at risk: " + plural(r.Summary.Vulnerable, "vulnerable package") + ", " + plural(r.Summary.RiskySkills, "risky skill")
-		if r.Project != nil {
-			verdict = "⚠ at risk: " + plural(r.Summary.Vulnerable, "vulnerable package")
-		}
-		if r.Summary.EOL > 0 {
-			verdict = "⚠ at risk: " + plural(r.Summary.EOL, "package") + " past its line"
-			if r.Summary.Vulnerable > 0 {
-				verdict += ", " + plural(r.Summary.Vulnerable, "vulnerable package")
-			}
-			if r.Summary.RiskySkills > 0 {
-				verdict += ", " + plural(r.Summary.RiskySkills, "risky skill")
-			}
-		}
-		if r.Summary.ImagesEOL > 0 || r.Summary.ImagesGone > 0 {
-			var why []string
-			if r.Summary.ImagesEOL > 0 {
-				why = append(why, plural(r.Summary.ImagesEOL, "image")+" past its line")
-			}
-			if r.Summary.ImagesGone > 0 {
-				why = append(why, plural(r.Summary.ImagesGone, "image tag")+" gone")
-			}
-			verdict = "⚠ at risk: " + strings.Join(why, ", ")
-			if r.Summary.Vulnerable > 0 {
-				verdict += ", " + plural(r.Summary.Vulnerable, "vulnerable package")
-			}
-		}
+		verdict = atRiskVerdict(r)
 	}
 	if r.Safe && !r.Complete {
 		verdict = "✓ safe for what was read: part of the machine could not be checked"
@@ -1226,6 +1201,39 @@ func (env Env) printReport(r Report) {
 	for src, err := range r.Errors {
 		fmt.Fprintf(w, "error from %s: %s\n", src, err)
 	}
+}
+
+func atRiskVerdict(r Report) string {
+	var parts []string
+	if r.Summary.EOL > 0 {
+		parts = append(parts, plural(r.Summary.EOL, "package")+" past "+pastLine(r.Summary.EOL))
+	}
+	if r.Summary.ImagesEOL > 0 {
+		parts = append(parts, plural(r.Summary.ImagesEOL, "image")+" past "+pastLine(r.Summary.ImagesEOL))
+	}
+	if r.Summary.ImagesGone > 0 {
+		parts = append(parts, plural(r.Summary.ImagesGone, "image tag")+" gone")
+	}
+	if r.Summary.Vulnerable > 0 {
+		parts = append(parts, plural(r.Summary.Vulnerable, "vulnerable package"))
+	}
+	if r.Summary.RiskySkills > 0 {
+		parts = append(parts, plural(r.Summary.RiskySkills, "risky skill"))
+	}
+	if len(parts) == 0 {
+		parts = append(parts, plural(r.Summary.Vulnerable, "vulnerable package"))
+		if r.Project == nil {
+			parts = append(parts, plural(r.Summary.RiskySkills, "risky skill"))
+		}
+	}
+	return "⚠ at risk: " + strings.Join(parts, ", ")
+}
+
+func pastLine(n int) string {
+	if n == 1 {
+		return "its line"
+	}
+	return "their line"
 }
 
 func where(f Finding) string {
