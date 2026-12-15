@@ -235,6 +235,7 @@ type model struct {
 	dbPath       string
 	scanning     int
 	secErr       error
+	miseErr      error
 	miseLife     func(context.Context, string, string) (image.Life, error)
 	refreshCache func()
 	miseLifeGen  int
@@ -680,17 +681,18 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen != m.miseLifeGen {
 			break
 		}
-		if msg.err != nil {
-			m.secErr = msg.err
-		}
+		m.miseErr = msg.err
 		if pkgs, ok := m.pkgs["mise"]; ok {
 			for i := range pkgs {
-				pkgs[i].Lifecycle = nil
-			}
-			for i := range pkgs {
-				if life, ok := msg.lives[cacheKey(pkgs[i])]; ok {
+				key := cacheKey(pkgs[i])
+				if life, ok := msg.lives[key]; ok {
 					pkgs[i].Lifecycle = life
+					continue
 				}
+				if msg.failed[key] || msg.failed == nil && msg.err != nil {
+					continue
+				}
+				pkgs[i].Lifecycle = nil
 			}
 			m.pkgs["mise"] = pkgs
 		}
@@ -901,6 +903,10 @@ func securityQuery(p provider.Package) (vuln.Query, bool) {
 		return q, true
 	}
 	return provider.BrewQuery(p)
+}
+
+func (m model) securityErr() error {
+	return errors.Join(m.secErr, m.miseErr)
 }
 
 func (m model) coverage(p provider.Package) string {

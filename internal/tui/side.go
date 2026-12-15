@@ -403,6 +403,9 @@ func (m model) securitySummary(p provider.Package) string {
 		}
 		return verdictPill(vuln.Verdict(a.Worst())) + faint().Render(" worst of 3 audits on skills.sh")
 	}
+	if p.Source == "mise" && p.Lifecycle == nil && m.miseErr != nil {
+		return red().Render("endoflife.date lookup failed: " + m.miseErr.Error())
+	}
 	if p.Source == "mise" && p.Lifecycle != nil {
 		if p.Lifecycle.Ended {
 			parts := []string{red().Render("⚠ EOL")}
@@ -548,8 +551,8 @@ func (m model) unchecked(name string) []line {
 	switch {
 	case m.scanning > 0:
 		return plain("", " "+m.spin()+faint().Render(" checking osv.dev…"))
-	case m.secErr != nil:
-		return plain("", red().Render(" security check failed: "+m.secErr.Error()), again)
+	case m.securityErr() != nil:
+		return plain("", red().Render(" security check failed: "+m.securityErr().Error()), again)
 	}
 	return plain("", faint().Render(" "+name+" isn't checked yet."), again)
 }

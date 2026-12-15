@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -93,5 +94,45 @@ func TestEOLCountsAsVulnerableStatus(t *testing.T) {
 	m.pkgs["mise"] = []provider.Package{ended}
 	if got := m.counts()[statusVulnerable]; got != 2 {
 		t.Errorf("vulnerable count = %d, want bramble and the ended mise tool", got)
+	}
+}
+
+func TestFailedLifecycleRefreshKeepsTheKnownEOL(t *testing.T) {
+	m := loaded(t)
+	ended := provider.Package{Source: "mise", Name: "node", Version: "22.1.0",
+		Lifecycle: &provider.Lifecycle{Ended: true, Supported: "24"}}
+	m.pkgs["mise"] = []provider.Package{ended}
+	m = update(t, m, miseLifeMsg{gen: m.miseLifeGen, err: errors.New("endoflife.date is down")})
+	p := m.pkgs["mise"][0]
+	if p.Lifecycle == nil || !p.Lifecycle.Ended || p.Lifecycle.Supported != "24" {
+		t.Fatalf("failed refresh dropped the lifecycle: %+v", p.Lifecycle)
+	}
+	if got := ansi.Strip(m.View().Content); !strings.Contains(got, "endoflife.date is down") {
+		t.Fatalf("screen does not show the lifecycle error: %q", got)
+	}
+	if m.miseErr == nil || !strings.Contains(m.miseErr.Error(), "endoflife.date is down") {
+		t.Fatalf("lifecycle error %v", m.miseErr)
+	}
+	m = update(t, m, scanMsg{})
+	p = m.pkgs["mise"][0]
+	if p.Lifecycle == nil || !p.Lifecycle.Ended {
+		t.Errorf("a successful scan dropped the known EOL: %+v", p.Lifecycle)
+	}
+	if got := ansi.Strip(m.View().Content); !strings.Contains(got, "endoflife.date is down") {
+		t.Errorf("screen does not show the lifecycle error: %q", got)
+	}
+	if m.miseErr == nil || !strings.Contains(m.miseErr.Error(), "endoflife.date is down") {
+		t.Errorf("a successful scan hid the lifecycle error: %v", m.miseErr)
+	}
+}
+
+func TestMiseLifecycleRefreshClearsToolsWithoutALine(t *testing.T) {
+	m := loaded(t)
+	ended := provider.Package{Source: "mise", Name: "node", Version: "22.1.0",
+		Lifecycle: &provider.Lifecycle{Ended: true}}
+	m.pkgs["mise"] = []provider.Package{ended}
+	m = update(t, m, miseLifeMsg{gen: m.miseLifeGen, failed: map[string]bool{}, err: errors.New("another tool failed")})
+	if got := m.pkgs["mise"][0].Lifecycle; got != nil {
+		t.Errorf("a tool with no line kept its old lifecycle: %+v", got)
 	}
 }

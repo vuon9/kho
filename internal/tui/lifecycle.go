@@ -9,9 +9,10 @@ import (
 )
 
 type miseLifeMsg struct {
-	lives map[string]*provider.Lifecycle
-	err   error
-	gen   int
+	lives  map[string]*provider.Lifecycle
+	failed map[string]bool
+	err    error
+	gen    int
 }
 
 // miseLifeCmd asks endoflife.date for the mise tools whose line is not known
@@ -35,6 +36,7 @@ func (m *model) miseLifeCmd(pkgs []provider.Package) tea.Cmd {
 	gen := m.miseLifeGen
 	return func() tea.Msg {
 		lives := map[string]*provider.Lifecycle{}
+		failed := map[string]bool{}
 		var firstErr error
 		for _, p := range pkgs {
 			if p.Source != "mise" {
@@ -46,6 +48,7 @@ func (m *model) miseLifeCmd(pkgs []provider.Package) tea.Cmd {
 			}
 			life, err := m.miseLife(context.Background(), product, version)
 			if err != nil {
+				failed[cacheKey(p)] = true
 				if firstErr == nil {
 					firstErr = err
 				}
@@ -58,6 +61,6 @@ func (m *model) miseLifeCmd(pkgs []provider.Package) tea.Cmd {
 				Ended: life.Ended || (!life.EOL.IsZero() && now().After(life.EOL))}
 			lives[cacheKey(p)] = lc
 		}
-		return miseLifeMsg{lives: lives, err: firstErr, gen: gen}
+		return miseLifeMsg{lives: lives, failed: failed, err: firstErr, gen: gen}
 	}
 }

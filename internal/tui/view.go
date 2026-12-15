@@ -218,8 +218,8 @@ func (m model) activity() string {
 	if len(busy) > 0 {
 		return m.spin() + faint().Render(" checking "+strings.Join(busy, ", ")+" ")
 	}
-	if m.secErr != nil {
-		return red().Render("security check failed: "+m.secErr.Error()) + " "
+	if err := m.securityErr(); err != nil {
+		return red().Render("security check failed: "+err.Error()) + " "
 	}
 	var last time.Time
 	for _, t := range m.db.Checked {
