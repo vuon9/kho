@@ -102,7 +102,7 @@ func TestCheckMiseLifecycle(t *testing.T) {
 			args: []string{"--require-complete"},
 			code: ExitIncomplete, safe: true, complete: false,
 			check: func(r Report) bool {
-				return r.Errors["security"] == "mise lifecycle: endoflife.date is down" && len(r.EOL) == 0
+				return r.Errors["mise lifecycle"] == "endoflife.date is down" && len(r.EOL) == 0
 			},
 		},
 		{
@@ -262,6 +262,67 @@ func TestRequireCompleteNamedSourceUsesItsCoverage(t *testing.T) {
 	}
 	if !bytes.Contains(errOut.Bytes(), []byte("cask: 1 of 1 package not covered")) {
 		t.Errorf("stderr %q", errOut.String())
+	}
+}
+
+func TestScopedRequireCompleteIgnoresAnUnrelatedLookupFailure(t *testing.T) {
+	var out, errOut bytes.Buffer
+	env := Env{
+		Version: "v9.9.9",
+		Providers: []provider.Provider{
+			fake{name: "uv", pkgs: []provider.Package{{Source: "uv", Name: "anvil", Version: "1.2.3"}}},
+			fake{name: "mise", pkgs: []provider.Package{{Source: "mise", Name: "node", Version: "22.1.0"}}},
+		},
+		DB:  vuln.NewDB(),
+		Log: history.Open(""),
+		Out: &out,
+		Err: &errOut,
+		Now: func() time.Time { return clock },
+		Scan: func(context.Context, []vuln.Query, map[string]bool) (map[string][]string, map[string]vuln.Advisory, error) {
+			return map[string][]string{}, map[string]vuln.Advisory{}, nil
+		},
+		Audits: func(context.Context, map[string][]string) (map[string]vuln.SkillAudit, error) { return nil, nil },
+		MiseLife: func(context.Context, string, string) (image.Life, error) {
+			return image.Life{}, errors.New("endoflife.date is down")
+		},
+	}
+	code := Main(env, []string{"check", "--json", "--require-complete=uv"})
+	var r Report
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil {
+		t.Fatalf("not JSON: %v\n%s\n%s", err, out.String(), errOut.String())
+	}
+	if code != ExitOK {
+		t.Fatalf("exit %d, want %d\nstderr %s\nreport %+v", code, ExitOK, errOut.String(), r)
+	}
+	if r.Complete || r.Errors["mise lifecycle"] != "endoflife.date is down" {
+		t.Errorf("report %+v", r)
+	}
+}
+
+func TestIncompleteForCountsOnlyFailuresThatCoverTheSource(t *testing.T) {
+	env := Env{Providers: []provider.Provider{
+		fake{name: "uv"}, fake{name: "skills"}, fake{name: "mise"}, fake{name: "brew"},
+	}}
+	tests := []struct {
+		id      string
+		errors  map[string]string
+		sources []string
+		want    []string
+	}{
+		{"a mise failure does not fail uv", map[string]string{"mise lifecycle": "endoflife.date is down"}, []string{"uv"}, nil},
+		{"an osv failure fails an OSV source", map[string]string{"osv": "osv: down"}, []string{"uv"}, []string{"osv failed: osv: down"}},
+		{"a skill audit failure does not fail uv", map[string]string{"skills audit": "skills.sh: down"}, []string{"uv"}, nil},
+		{"a skill audit failure fails skills", map[string]string{"skills audit": "skills.sh: down"}, []string{"skills"}, []string{"skills audit failed: skills.sh: down"}},
+		{"a mise failure fails mise", map[string]string{"mise lifecycle": "endoflife.date is down"}, []string{"mise"}, []string{"mise lifecycle failed: endoflife.date is down"}},
+		{"a brew failure fails brew", map[string]string{"brew vulns": "brew vulns: down"}, []string{"brew"}, []string{"brew vulns failed: brew vulns: down"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			got := env.incompleteFor(Report{Errors: tt.errors}, tt.sources)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("incompleteFor = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

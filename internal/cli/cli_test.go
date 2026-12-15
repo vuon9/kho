@@ -339,11 +339,11 @@ func TestCheckSkillAudits(t *testing.T) {
 		want    result
 	}{
 		{"an audit that came back with an error still puts the scan at risk", []answer{{high, down}}, 1, nil,
-			result{ExitAtRisk, "", 1, []string{"pathmaker"}, map[string]string{"security": "skills.sh: down"}, false, high, map[string]time.Time{}}},
+			result{ExitAtRisk, "", 1, []string{"pathmaker"}, map[string]string{"skills audit": "skills.sh: down"}, false, high, map[string]time.Time{}}},
 		{"at risk wins over incomplete, and stderr still says what failed", []answer{{high, down}}, 1, []string{"--require-complete"},
-			result{ExitAtRisk, "scan was not complete: security failed: skills.sh: down", 1, []string{"pathmaker"}, map[string]string{"security": "skills.sh: down"}, false, high, map[string]time.Time{}}},
+			result{ExitAtRisk, "scan was not complete: skills audit failed: skills.sh: down", 1, []string{"pathmaker"}, map[string]string{"skills audit": "skills.sh: down"}, false, high, map[string]time.Time{}}},
 		{"a failed ask is incomplete", []answer{{nil, down}}, 1, []string{"--require-complete"},
-			result{ExitIncomplete, "scan was not complete: security failed: skills.sh: down", 1, nil, map[string]string{"security": "skills.sh: down"}, false, map[string]vuln.SkillAudit{}, map[string]time.Time{}}},
+			result{ExitIncomplete, "scan was not complete: skills audit failed: skills.sh: down", 1, nil, map[string]string{"skills audit": "skills.sh: down"}, false, map[string]vuln.SkillAudit{}, map[string]time.Time{}}},
 		{"a failed ask is asked again on the next scan", []answer{{nil, down}, {low, nil}}, 2, nil,
 			result{ExitOK, "", 2, nil, nil, true, low, map[string]time.Time{key: clock}}},
 		{"a scan with telemetry off leaves the skill due, so the next scan asks", []answer{{nil, nil}, {high, nil}}, 2, []string{"--require-complete"},

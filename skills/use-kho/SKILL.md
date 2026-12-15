@@ -30,7 +30,7 @@ kho check --json --require-complete=uv,npm  # 4 when one of these named sources 
 kho check --json --refresh            # skip the 12-hour cache
 ```
 
-At risk wins: exit 3 even when a gate also failed. A failed OSV, Homebrew, skills.sh or endoflife.date lookup alone only sets `complete: false` and `errors.security`; `--require-complete` turns it into exit 4. Bare `--require-complete` asks for every source; `--require-complete=uv,npm` asks only for the named ones. `--require` means readable; `--require-complete` also means every package that source could check was checked.
+At risk wins: exit 3 even when a gate also failed. A failed OSV, Homebrew, skills.sh or endoflife.date lookup alone only sets `complete: false` and one key in `errors` (`osv`, `brew vulns`, `skills audit` or `mise lifecycle`); `--require-complete` turns it into exit 4 when that lookup covers a named source. Bare `--require-complete` asks for every source; `--require-complete=uv,npm` asks only for the named ones. `--require` means readable; `--require-complete` also means every package that source could check was checked.
 
 The report:
 
@@ -44,7 +44,7 @@ The report:
 - `skipped`: managers this machine does not have, such as `{"uv": "uv not on PATH"}`. Nothing in them was read.
 - `coverage[]`: one tally per source: `source`, `total`, `checked`, and `gaps[]` with a `count` and `reason`. A cask has checked 0 because Homebrew scans formulae only; a mise tool endoflife.date does not list is a gap. `checked` means the source had an answer path for that package, not that it found it safe.
 - `notCovered[]`: the gaps as readable lines, counted by source, such as `cask: 2 of 2 packages not covered (Homebrew scans formulae, not casks)`. It is generated from `coverage`.
-- `errors`: keyed by what failed. A manager's name when it could not be listed, `<manager> latest` when only its latest versions are unknown, and `security` for a failed lookup.
+- `errors`: keyed by what failed. A manager's name when it could not be listed, `<manager> latest` when only its latest versions are unknown, and `osv`, `brew vulns`, `skills audit` or `mise lifecycle` for a failed lookup.
 - `complete`: always the whole scan. It is false whenever `skipped` or `errors` is non-empty, or a package could have been checked but was not. Permanent gaps that no scan can close, such as casks, Fedora, a mise tool endoflife.date does not list, or a skill with no repository, stay in `coverage` and `notCovered` but do not make `complete` false. `--require-complete=a,b` scopes only the exit decision: the JSON `complete` stays global, while a gap or failure in a named source exits 4.
 
 `kho show pipx/bramble --json` gives one package with every advisory. `kho list` prints every package as JSON without security checks. `kho version` prints the version, `kho help` every command.

@@ -37,6 +37,13 @@ const (
 	ExitIncomplete = 4
 )
 
+const (
+	lookupOSV    = "osv"
+	lookupBrew   = "brew vulns"
+	lookupSkills = "skills audit"
+	lookupMise   = "mise lifecycle"
+)
+
 type Env struct {
 	Version   string
 	Providers []provider.Provider
@@ -202,7 +209,7 @@ func (env Env) gather(ctx context.Context, latest bool) ([]provider.Package, map
 	return all, errs
 }
 
-func (env Env) secure(ctx context.Context, pkgs []provider.Package, refresh bool) error {
+func (env Env) secure(ctx context.Context, pkgs []provider.Package, refresh bool) map[string]string {
 	var queries []vuln.Query
 	bySource := map[string][]string{}
 	for _, p := range pkgs {
@@ -218,7 +225,7 @@ func (env Env) secure(ctx context.Context, pkgs []provider.Package, refresh bool
 		queries = env.DB.Stale(queries, env.Now())
 		bySource = env.DB.StaleAudits(bySource, env.Now())
 	}
-	var errs []error
+	lookupErrs := map[string]string{}
 	if len(queries) > 0 {
 		known := map[string]bool{}
 		for id := range env.DB.Advisories {
@@ -226,7 +233,7 @@ func (env Env) secure(ctx context.Context, pkgs []provider.Package, refresh bool
 		}
 		hits, advs, err := env.Scan(ctx, queries, known)
 		if err != nil {
-			errs = append(errs, err)
+			lookupErrs[lookupOSV] = err.Error()
 		} else {
 			env.DB.Merge(hits, advs, env.Now())
 		}
@@ -235,19 +242,19 @@ func (env Env) secure(ctx context.Context, pkgs []provider.Package, refresh bool
 		audits, err := env.Audits(ctx, bySource)
 		env.DB.MergeAudits(bySource, audits, err, env.Now())
 		if err != nil {
-			errs = append(errs, err)
+			lookupErrs[lookupSkills] = err.Error()
 		}
 	}
 	if err := env.brew(ctx, pkgs, refresh); err != nil {
-		errs = append(errs, err)
+		lookupErrs[lookupBrew] = err.Error()
 	}
 	if err := env.miseLife(ctx, pkgs); err != nil {
-		errs = append(errs, err)
+		lookupErrs[lookupMise] = err.Error()
 	}
 	if env.DBPath != "" {
 		env.DB.Save(env.DBPath)
 	}
-	return errors.Join(errs...)
+	return lookupErrs
 }
 
 // miseLife gives each mapped mise tool the endoflife.date line for its
@@ -279,7 +286,7 @@ func (env Env) miseLife(ctx context.Context, pkgs []provider.Package) error {
 			a.life, a.err = env.MiseLife(ctx, product, version)
 			answers[k] = a
 			if a.err != nil {
-				errs = append(errs, fmt.Errorf("mise lifecycle: %w", a.err))
+				errs = append(errs, a.err)
 			}
 		}
 		if a.err != nil || !a.life.Found {
@@ -722,11 +729,6 @@ func (env Env) incompleteFor(r Report, sources []string) []string {
 			out = append(out, s)
 		}
 	}
-	for _, key := range slices.Sorted(maps.Keys(r.Errors)) {
-		if key == "security" {
-			add(key + " failed: " + r.Errors[key])
-		}
-	}
 	for _, name := range sources {
 		prov := provider.ProviderOf(provider.Package{Source: name})
 		if why, ok := r.Skipped[prov]; ok {
@@ -734,7 +736,7 @@ func (env Env) incompleteFor(r Report, sources []string) []string {
 		}
 		for _, key := range slices.Sorted(maps.Keys(r.Errors)) {
 			base := strings.TrimSuffix(key, " latest")
-			if key != "security" && base == prov {
+			if base == prov || lookupCovers(key, name) {
 				add(key + " failed: " + r.Errors[key])
 			}
 		}
@@ -750,6 +752,23 @@ func (env Env) incompleteFor(r Report, sources []string) []string {
 		}
 	}
 	return out
+}
+
+func lookupCovers(key, source string) bool {
+	switch key {
+	case lookupOSV:
+		switch source {
+		case "npm", "composer", "pipx", "uv", "pip", "poetry", "go", "cargo", "dpkg":
+			return true
+		}
+	case lookupBrew:
+		return provider.ProviderOf(provider.Package{Source: source}) == "brew"
+	case lookupSkills:
+		return source == "skills"
+	case lookupMise:
+		return source == "mise"
+	}
+	return false
 }
 
 // reads reports whether the host has a ready provider for this source. cask
@@ -843,8 +862,8 @@ func (env Env) check(args []string) int {
 		env.RefreshImages()
 	}
 	pkgs, errs := env.inventory(ctx)
-	if err := env.secure(ctx, pkgs, *refresh); err != nil {
-		errs["security"] = err.Error()
+	for key, why := range env.secure(ctx, pkgs, *refresh) {
+		errs[key] = why
 	}
 	r := env.report(pkgs, errs)
 	if *asJSON {
@@ -975,8 +994,8 @@ func (env Env) checkProject(args []string, refresh, prodOnly, asJSON, requireCom
 		unread = append(unread, dir+" (kho doesn't look deeper than this)")
 	}
 	pkgs = env.Latest(ctx, pkgs)
-	if err := env.secure(ctx, pkgs, refresh); err != nil {
-		errs["security"] = err.Error()
+	for key, why := range env.secure(ctx, pkgs, refresh) {
+		errs[key] = why
 	}
 	if refresh && env.RefreshImages != nil {
 		env.RefreshImages()
