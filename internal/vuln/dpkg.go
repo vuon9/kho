@@ -2,7 +2,6 @@ package vuln
 
 import "strings"
 
-// CompareFor orders versions in the way the query's ecosystem does.
 func CompareFor(ecosystem, a, b string) int {
 	name, _, _ := strings.Cut(ecosystem, ":")
 	if name == "Debian" || name == "Ubuntu" {

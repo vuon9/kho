@@ -708,8 +708,8 @@ func coverageText(coverage []Coverage) []string {
 	return out
 }
 
-// parseRequireComplete reads --require-complete. The bare flag is "all", a
-// comma list names the sources to require, and "false" keeps the old off.
+// parseRequireComplete reads --require-complete. The bare flag is "all", and a
+// comma list names the sources to require.
 func parseRequireComplete(v string) (on, all bool, sources []string, ok bool) {
 	if v == "" || v == "all" {
 		return v == "all", v == "all", nil, true
@@ -783,8 +783,7 @@ func lookupCovers(key, source string) bool {
 	return false
 }
 
-// reads reports whether the host has a ready provider for this source. cask
-// is read by brew, so a missing brew also leaves cask unread.
+// cask is read by brew, so a missing brew also leaves cask unread.
 func (env Env) reads(source string) bool {
 	name := provider.ProviderOf(provider.Package{Source: source})
 	return slices.ContainsFunc(env.Providers, func(p provider.Provider) bool { return p.Name() == name })
