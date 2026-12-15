@@ -155,7 +155,7 @@ on this machine. Send me the report the skill describes. Never change anything
 from the task; I'll approve updates in a conversation.
 ```
 
-`--require uv,npm` fails only when a named source could not be read. Bare `--require-complete` fails when anything was skipped, failed, or could not be covered. Name sources (`--require-complete=uv,npm`) to require only those.
+`--require uv,npm` fails only when a named source could not be read. Bare `--require-complete` fails when anything was skipped, failed, or left unchecked that a scan could cover; permanent gaps such as casks and Fedora stay in `coverage` and `notCovered`. Name sources (`--require-complete=uv,npm`) to require only those.
 
 </details>
 

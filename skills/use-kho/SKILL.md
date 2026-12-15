@@ -25,7 +25,7 @@ Exit codes: 0 ok or safe, 1 error, 2 usage, 3 at risk, 4 incomplete scan under -
 ```bash
 kho check --json                      # 0 safe, 3 at risk
 kho check --json --require uv,npm     # 4 when a named manager could not be read
-kho check --json --require-complete   # 4 when anything was skipped, failed or not covered
+kho check --json --require-complete   # 4 when anything kho could have checked was skipped, failed or left unchecked
 kho check --json --require-complete=uv,npm  # 4 when one of these named sources has a gap
 kho check --json --refresh            # skip the 12-hour cache
 ```
@@ -45,7 +45,7 @@ The report:
 - `coverage[]`: one tally per source: `source`, `total`, `checked`, and `gaps[]` with a `count` and `reason`. A cask has checked 0 because Homebrew scans formulae only; a mise tool endoflife.date does not list is a gap. `checked` means the source had an answer path for that package, not that it found it safe.
 - `notCovered[]`: the gaps as readable lines, counted by source, such as `cask: 2 of 2 packages not covered (Homebrew scans formulae, not casks)`. It is generated from `coverage`.
 - `errors`: keyed by what failed. A manager's name when it could not be listed, `<manager> latest` when only its latest versions are unknown, and `security` for a failed lookup.
-- `complete`: always the whole scan. It is false whenever `skipped` or `errors` is non-empty, or any `coverage` total has fewer checked than total. `--require-complete=a,b` scopes only the exit decision: the JSON `complete` stays global, while a gap or failure in a named source exits 4. A failure under `security` always counts.
+- `complete`: always the whole scan. It is false whenever `skipped` or `errors` is non-empty, or a package could have been checked but was not. Permanent gaps that no scan can close, such as casks, Fedora, a mise tool endoflife.date does not list, or a skill with no repository, stay in `coverage` and `notCovered` but do not make `complete` false. `--require-complete=a,b` scopes only the exit decision: the JSON `complete` stays global, while a gap or failure in a named source exits 4.
 
 `kho show pipx/bramble --json` gives one package with every advisory. `kho list` prints every package as JSON without security checks. `kho version` prints the version, `kho help` every command.
 

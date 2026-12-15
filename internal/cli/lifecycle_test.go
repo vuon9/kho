@@ -78,7 +78,7 @@ func TestCheckMiseLifecycle(t *testing.T) {
 				t.Error("endoflife.date was asked about an unmapped tool")
 				return image.Life{}, nil
 			},
-			code: ExitOK, safe: true, complete: false,
+			code: ExitOK, safe: true, complete: true,
 			check: func(r Report) bool {
 				return len(r.Coverage) == 1 && r.Coverage[0].Checked == 0 &&
 					r.Coverage[0].Gaps[0].Reason == "endoflife.date has no lifecycle for this tool"
@@ -89,7 +89,7 @@ func TestCheckMiseLifecycle(t *testing.T) {
 			life: func(context.Context, string, string) (image.Life, error) {
 				return image.Life{Cycle: "22"}, nil
 			},
-			code: ExitOK, safe: true, complete: false,
+			code: ExitOK, safe: true, complete: true,
 			check: func(r Report) bool {
 				return r.Coverage[0].Checked == 0 && r.Coverage[0].Gaps[0].Reason == "endoflife.date has no lifecycle for this release"
 			},
@@ -107,7 +107,7 @@ func TestCheckMiseLifecycle(t *testing.T) {
 		},
 		{
 			id: "without a lifecycle lookup the mapped tool is a gap", pkgs: []provider.Package{node},
-			code: ExitOK, safe: true, complete: false,
+			code: ExitOK, safe: true, complete: true,
 			check: func(r Report) bool {
 				return r.Coverage[0].Checked == 0 && r.Coverage[0].Gaps[0].Reason == "endoflife.date has no lifecycle for this release"
 			},
@@ -135,6 +135,52 @@ func TestCheckMiseLifecycle(t *testing.T) {
 				if len(calls) != 1 || calls[0] != "nodejs/22.1.0" {
 					t.Errorf("lifecycle calls %v, want nodejs/22.1.0 once", calls)
 				}
+			}
+		})
+	}
+}
+
+func TestStructuralCoverageGapsStayInJSONButNotComplete(t *testing.T) {
+	tests := []struct {
+		id       string
+		provider provider.Provider
+		source   string
+		reason   string
+	}{
+		{"dnf packages have no OSV ecosystem", fake{name: "dnf", pkgs: []provider.Package{
+			{Source: "dnf", Name: "anvil", Version: "1.2.3-1.fc45"},
+		}}, "dnf", "OSV has no Fedora ecosystem"},
+		{"a skill without a repository cannot be audited", fake{name: "skills", pkgs: []provider.Package{
+			{Source: "skills", Name: "lone", Version: "abc123"},
+		}}, "skills", "no repository to audit"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			env := Env{
+				Version:   "v9.9.9",
+				Providers: []provider.Provider{tt.provider},
+				DB:        vuln.NewDB(),
+				Log:       history.Open(""),
+				Out:       &out,
+				Err:       &errOut,
+				Now:       func() time.Time { return clock },
+				Scan: func(context.Context, []vuln.Query, map[string]bool) (map[string][]string, map[string]vuln.Advisory, error) {
+					return map[string][]string{}, map[string]vuln.Advisory{}, nil
+				},
+				Audits: func(context.Context, map[string][]string) (map[string]vuln.SkillAudit, error) { return nil, nil },
+			}
+			code := Main(env, []string{"check", "--json", "--require-complete"})
+			var r Report
+			if err := json.Unmarshal(out.Bytes(), &r); err != nil {
+				t.Fatalf("not JSON: %v\n%s\n%s", err, out.String(), errOut.String())
+			}
+			if code != ExitOK || !r.Complete || !r.Safe {
+				t.Fatalf("exit %d safe %v complete %v\nreport %+v\nstderr %s", code, r.Safe, r.Complete, r, errOut.String())
+			}
+			if len(r.Coverage) != 1 || r.Coverage[0].Source != tt.source || r.Coverage[0].Checked != 0 ||
+				len(r.Coverage[0].Gaps) != 1 || r.Coverage[0].Gaps[0].Reason != tt.reason {
+				t.Errorf("coverage %+v", r.Coverage)
 			}
 		})
 	}
@@ -173,7 +219,7 @@ func TestRequireCompleteCanNameSources(t *testing.T) {
 		code   int
 		stderr string
 	}{
-		{"a cask gap fails the bare flag", []string{"--require-complete"}, ExitIncomplete, "cask: 1 of 1 package not covered"},
+		{"a cask gap leaves the bare flag complete", []string{"--require-complete"}, ExitOK, ""},
 		{"a named source without a gap passes", []string{"--require-complete=brew"}, ExitOK, ""},
 		{"a named source with a gap fails", []string{"--require-complete=cask"}, ExitIncomplete, "cask: 1 of 1 package not covered"},
 		{"an unknown source is a usage error", []string{"--require-complete=nmpp"}, ExitUsage, "unknown source in --require-complete: nmpp"},

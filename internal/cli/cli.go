@@ -392,10 +392,11 @@ type CoverageGap struct {
 // Coverage is one source's tally: how many packages it has and how many of
 // them it can answer for. A gap is counted with the reason it could not be.
 type Coverage struct {
-	Source  string        `json:"source"`
-	Total   int           `json:"total"`
-	Checked int           `json:"checked"`
-	Gaps    []CoverageGap `json:"gaps,omitempty"`
+	Source     string        `json:"source"`
+	Total      int           `json:"total"`
+	Checked    int           `json:"checked"`
+	Gaps       []CoverageGap `json:"gaps,omitempty"`
+	structural int
 }
 
 // Safe is false when an installed package has a known advisory or a skill
@@ -500,17 +501,22 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string) Report {
 		Vulnerable: []Finding{}, VulnerableDeps: []Finding{}, RiskySkills: []RiskySkill{}, Outdated: []Outdated{},
 		NotCovered: []string{}, Coverage: []Coverage{}}
 	tally := map[string]*coverageTally{}
-	count := func(p provider.Package, reason string) {
+	count := func(p provider.Package, reason string, structural bool) {
 		t := tally[p.Source]
 		if t == nil {
-			t = &coverageTally{gaps: map[string]int{}}
+			t = &coverageTally{gaps: map[string]*coverageGap{}}
 			tally[p.Source] = t
 		}
 		t.total++
 		if reason == "" {
 			t.checked++
 		} else {
-			t.gaps[reason]++
+			g := t.gaps[reason]
+			if g == nil {
+				g = &coverageGap{structural: structural}
+				t.gaps[reason] = g
+			}
+			g.count++
 		}
 	}
 	brewSeen := false
@@ -531,7 +537,7 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string) Report {
 		bq, brew := provider.BrewQuery(p)
 		switch {
 		case osv:
-			count(p, "")
+			count(p, "", false)
 			if advs := env.DB.For(q); len(advs) > 0 {
 				r.Vulnerable = append(r.Vulnerable, env.finding(p, advs))
 			}
@@ -543,18 +549,18 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string) Report {
 		case p.Source == "skills":
 			// skills.sh answers for skills, not OSV.
 			if p.Repo == "" {
-				count(p, "no repository to audit")
+				count(p, "no repository to audit", true)
 			} else {
-				count(p, "")
+				count(p, "", false)
 			}
 		case p.Source == "mise":
 			if p.Lifecycle != nil {
-				count(p, "")
+				count(p, "", false)
 			} else {
-				count(p, miseGapReason(p))
+				count(p, miseGapReason(p), true)
 			}
 		default:
-			count(p, gapReason(p))
+			count(p, gapReason(p), true)
 		}
 		depHit := false
 		for _, d := range p.Deps {
@@ -584,13 +590,13 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string) Report {
 		case note != "":
 			for _, p := range pkgs {
 				if p.Source == "brew" {
-					count(p, note)
+					count(p, note, false)
 				}
 			}
 		case !env.DB.BrewScanned():
 			for _, p := range pkgs {
 				if p.Source == "brew" {
-					count(p, brewNotScanned)
+					count(p, brewNotScanned, false)
 				}
 			}
 		default:
@@ -599,9 +605,9 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string) Report {
 					continue
 				}
 				if why := env.DB.BrewSkip(p.Name); why != "" {
-					count(p, why)
+					count(p, why, false)
 				} else {
-					count(p, "")
+					count(p, "", false)
 				}
 			}
 		}
@@ -620,13 +626,21 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string) Report {
 
 type coverageTally struct {
 	total, checked int
-	gaps           map[string]int
+	gaps           map[string]*coverageGap
+}
+
+type coverageGap struct {
+	count      int
+	structural bool
 }
 
 func (t *coverageTally) coverage(source string) Coverage {
 	c := Coverage{Source: source, Total: t.total, Checked: t.checked}
-	for reason, count := range t.gaps {
-		c.Gaps = append(c.Gaps, CoverageGap{Count: count, Reason: reason})
+	for reason, g := range t.gaps {
+		c.Gaps = append(c.Gaps, CoverageGap{Count: g.count, Reason: reason})
+		if g.structural {
+			c.structural += g.count
+		}
 	}
 	slices.SortFunc(c.Gaps, func(a, b CoverageGap) int {
 		return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.Reason, b.Reason))
@@ -658,7 +672,7 @@ func miseGapReason(p provider.Package) string {
 
 func coverageComplete(coverage []Coverage) bool {
 	for _, c := range coverage {
-		if c.Checked < c.Total {
+		if c.Checked+c.structural < c.Total {
 			return false
 		}
 	}
@@ -994,20 +1008,21 @@ func (env Env) checkProject(args []string, refresh, prodOnly, asJSON, requireCom
 		unread = append(unread, "no lockfiles found in "+scan.Root)
 		r.NotCovered = append(r.NotCovered, unread[len(unread)-1])
 	}
-	r.Complete = len(errs) == 0 && len(unread) == 0 && coverageComplete(r.Coverage) &&
-		!(requireImages && imageIncomplete)
+	packageComplete := len(errs) == 0 && len(unread) == 0 && coverageComplete(r.Coverage)
+	imageComplete := len(errs) == 0 && len(unread) == 0 && !imageIncomplete
+	r.Complete = packageComplete && !(requireImages && imageIncomplete)
 	if asJSON {
 		env.printJSON(r)
 	} else {
 		env.printReport(r)
 	}
-	if (requireComplete || requireImages) && !r.Complete {
+	if requireComplete && !packageComplete || requireImages && !imageComplete {
 		fmt.Fprintf(env.Err, "check was not complete: %s\n", whyProjectIncomplete(r, unread))
 	}
 	switch {
 	case !r.Safe:
 		return ExitAtRisk
-	case (requireComplete || requireImages) && !r.Complete:
+	case requireComplete && !packageComplete, requireImages && !imageComplete:
 		return ExitIncomplete
 	}
 	return ExitOK

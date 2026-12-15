@@ -746,6 +746,39 @@ func TestCheckProjectImages(t *testing.T) {
 	}
 }
 
+func TestRequireImagesIgnoresPackageCoverage(t *testing.T) {
+	scan := project.Scan{Root: "/work/app", Projects: []project.Project{{Lockfiles: []project.Lockfile{
+		{Path: "composer.lock", Manager: "composer", Packages: []provider.Package{
+			{Source: "composer", Name: "anvil/kit", Version: "dev-main", Lockfile: "composer.lock"},
+		}},
+	}}}}
+	fresh := image.Ref{Image: "python:3.12-slim", Registry: "docker.io", Repo: "python", Tag: "3.12-slim",
+		File: "Dockerfile", Line: 1, Source: "dockerfile", State: image.Fresh, Presence: image.OnDisk}
+	tests := []struct {
+		id   string
+		args []string
+	}{
+		{"--require-images ignores a structural package gap", []string{"--require-images"}},
+		{"--require-complete ignores a structural package gap", []string{"--require-complete"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			got := projectImagesKho(t, scan, []image.Ref{fresh}, append([]string{"check", "--project", "--json"}, tt.args...)...)
+			var r Report
+			if err := json.Unmarshal([]byte(got.out), &r); err != nil {
+				t.Fatalf("not JSON: %v\n%s%s", err, got.out, got.err)
+			}
+			if got.code != ExitOK || !r.Complete {
+				t.Fatalf("exit %d complete %v\n%s%s", got.code, r.Complete, got.out, got.err)
+			}
+			if len(r.Coverage) != 1 || r.Coverage[0].Source != "composer" || r.Coverage[0].Checked != 0 ||
+				len(r.Coverage[0].Gaps) != 1 || r.Coverage[0].Gaps[0].Reason != "no OSV query for this version" {
+				t.Errorf("coverage %+v", r.Coverage)
+			}
+		})
+	}
+}
+
 func TestCheckProject(t *testing.T) {
 	lock := func(path string, pkgs ...provider.Package) project.Lockfile {
 		for i := range pkgs {
@@ -998,7 +1031,7 @@ func TestCheckBrewScan(t *testing.T) {
 			result: vuln.BrewResult{Checked: 1, Complete: true},
 			scanOK: true, code: ExitOK,
 			check: func(r Report) bool {
-				return r.Safe && !r.Complete && slices.Contains(r.NotCovered, "cask: 1 of 1 package not covered (Homebrew scans formulae, not casks)") &&
+				return r.Safe && r.Complete && slices.Contains(r.NotCovered, "cask: 1 of 1 package not covered (Homebrew scans formulae, not casks)") &&
 					slices.ContainsFunc(r.Coverage, func(c Coverage) bool { return c.Source == "cask" && c.Checked == 0 && c.Total == 1 })
 			},
 		},
