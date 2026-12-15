@@ -5,11 +5,11 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/vuon9/kho/badge)](https://scorecard.dev/viewer/?uri=github.com/vuon9/kho)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16741/badge)](https://www.bestpractices.dev/projects/16741)
 
-**Every package manager on your machine, one list, checked.**
+**What's installed. What's risky. What fixes it.**
 
-<img width="1904" height="1120" alt="image" src="https://github.com/user-attachments/assets/edb2dcb7-8a0a-4c15-b51e-898eabf202f6" />
+<img width="1904" height="1120" alt="The kho terminal app: packages from every manager on this machine in one table, with installed and latest versions, a status mark on each row, and the advisories that affect them." src="https://github.com/user-attachments/assets/edb2dcb7-8a0a-4c15-b51e-898eabf202f6" />
 
-*Kho* is Vietnamese for storehouse. It lists what your machine and your project have installed, the advisories that affect them, and the command that fixes each one. It runs as a terminal app, and as a JSON CLI for agents.
+*Kho* is Vietnamese for storehouse. It puts the packages from every manager on your machine, the dependencies in your project and the images they name into one list, with the advisories that affect them and the command that fixes each one. It runs as a terminal app, and as a JSON CLI for agents.
 
 
 ## Demo
