@@ -110,6 +110,38 @@ func TestAdvisoryFromOSV(t *testing.T) {
 	}
 }
 
+func TestAdvisoryForMatchesTheEcosystemsPackageName(t *testing.T) {
+	pypi := Advisory{ID: "PYSEC-0000-3", Affected: []Affected{
+		{Ecosystem: PyPI, Package: "Example_Pkg", Ranges: []Range{{Introduced: "0"}, {Fixed: "2.0"}}},
+	}}
+	other := Advisory{ID: "PYSEC-0000-4", Affected: []Affected{
+		{Ecosystem: PyPI, Package: "other-pkg"},
+	}}
+	tests := []struct {
+		id        string
+		adv       Advisory
+		ecosystem string
+		name      string
+		ok        bool
+	}{
+		{"a PyPI advisory keeps the project's spelling", pypi, PyPI, "example-pkg", true},
+		{"a PyPI query name with its own spelling", pypi, PyPI, "Example.Pkg", true},
+		{"another package does not match", other, PyPI, "example-pkg", false},
+		{"another ecosystem does not match", pypi, "npm", "example-pkg", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			got, ok := tt.adv.For(tt.ecosystem, tt.name)
+			if ok != tt.ok {
+				t.Fatalf("For(%s, %s) = %v, %v", tt.ecosystem, tt.name, got, ok)
+			}
+			if ok && got.FixedAfter("1.0") != "2.0" {
+				t.Errorf("For(%s, %s) = %+v", tt.ecosystem, tt.name, got)
+			}
+		})
+	}
+}
+
 func TestAdvisoryForScopesAffectedEntries(t *testing.T) {
 	var r osvRecord
 	err := json.Unmarshal([]byte(`{"id":"DEBIAN-CVE-0000-0001",

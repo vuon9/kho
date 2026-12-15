@@ -38,8 +38,6 @@ func OSVName(p Package) string {
 	return p.Name
 }
 
-var pypiSeparators = regexp.MustCompile(`[-_.]+`)
-
 var brewRevision = regexp.MustCompile(`_\d+$`)
 
 // BrewVersion is an installed formula version without the revision brew
@@ -79,10 +77,8 @@ func Coverage(p Package) string {
 	return ""
 }
 
-// NormalizePyPI is a Python package's standard name (PEP 503), the form OSV
-// and PyPI index it under: "Foo_Bar" becomes "foo-bar".
 func NormalizePyPI(name string) string {
-	return pypiSeparators.ReplaceAllString(strings.ToLower(name), "-")
+	return vuln.NormalizePyPI(name)
 }
 
 // A Go module built from a local checkout has "(devel)" or no version at all.

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -88,7 +89,14 @@ func (a Advisory) For(ecosystem, name string) (Advisory, bool) {
 	out.Versions = nil
 	matched := false
 	for _, af := range a.Affected {
-		if af.Ecosystem != ecosystem || af.Package != name {
+		if af.Ecosystem != ecosystem {
+			continue
+		}
+		match := af.Package == name
+		if ecosystem == PyPI {
+			match = NormalizePyPI(af.Package) == NormalizePyPI(name)
+		}
+		if !match {
 			continue
 		}
 		matched = true
@@ -99,6 +107,13 @@ func (a Advisory) For(ecosystem, name string) (Advisory, bool) {
 		return Advisory{}, false
 	}
 	return out, true
+}
+
+var pypiSeparators = regexp.MustCompile(`[-_.]+`)
+
+// NormalizePyPI is a Python package's standard name (PEP 503): "Foo_Bar" becomes "foo-bar".
+func NormalizePyPI(name string) string {
+	return pypiSeparators.ReplaceAllString(strings.ToLower(name), "-")
 }
 
 func (a Advisory) URL() string {
