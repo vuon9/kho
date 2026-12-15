@@ -64,3 +64,34 @@ func TestTwoInstalledVersionsDoNotShareAdvisories(t *testing.T) {
 		t.Errorf("the vulnerable version lost its advisories: %q", got)
 	}
 }
+
+func TestEOLCountsAsVulnerableStatus(t *testing.T) {
+	m := loaded(t)
+	ended := provider.Package{Source: "mise", Name: "node", Version: "22.1.0",
+		Lifecycle: &provider.Lifecycle{Ended: true}}
+	supported := provider.Package{Source: "mise", Name: "node", Version: "22.1.0",
+		Lifecycle: &provider.Lifecycle{Supported: "24"}}
+	tests := []struct {
+		id   string
+		pkg  provider.Package
+		want bool
+	}{
+		{"an ended line is vulnerable", ended, true},
+		{"a supported line is not vulnerable", supported, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			if got := m.isStatus(tt.pkg, statusVulnerable); got != tt.want {
+				t.Errorf("isStatus(vulnerable) = %v, want %v", got, tt.want)
+			}
+			if got := m.matchStatus(tt.pkg); got != tt.want && m.status() == statusVulnerable {
+				t.Errorf("matchStatus = %v, want %v", got, tt.want)
+			}
+		})
+	}
+	m = press(t, m, "!")
+	m.pkgs["mise"] = []provider.Package{ended}
+	if got := m.counts()[statusVulnerable]; got != 2 {
+		t.Errorf("vulnerable count = %d, want bramble and the ended mise tool", got)
+	}
+}
