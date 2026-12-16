@@ -1,0 +1,12 @@
+{
+  "name": "yarn-shop",
+  "private": true,
+  "dependencies": {
+    "@acme/strutil": "0.9.0",
+    "left-trim": "^1.2.0",
+    "trim-old": "npm:left-trim@^1.0.0"
+  },
+  "devDependencies": {
+    "inkpot": "^3.0.0"
+  }
+}

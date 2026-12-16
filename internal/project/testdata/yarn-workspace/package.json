@@ -1,0 +1,8 @@
+{
+  "name": "yarn-mono",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "dependencies": {
+    "tinyhash": "^0.4.0"
+  }
+}

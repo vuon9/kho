@@ -1,0 +1,15 @@
+{
+  "lockfileVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "bun-legacy",
+      "dependencies": {
+        "left-trim": "1.2.3",
+      },
+    },
+  },
+  "packages": {
+    "left-trim": ["left-trim@1.2.3", "", { "dependencies": { "tinyhash": "0.4.1" } }, "sha512-AAAA"],
+    "tinyhash": ["tinyhash@0.4.1", "", {}, "sha512-AAAA"],
+  },
+}

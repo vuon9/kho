@@ -190,19 +190,18 @@ func detect(dir, rel string, files, above map[string]bool) ([]Lockfile, map[stri
 		locked = map[string]bool{}
 	}
 
-	npmLock := firstOf(files, "package-lock.json", "npm-shrinkwrap.json")
-	otherLock := firstOf(files, "pnpm-lock.yaml", "yarn.lock", "bun.lock")
+	npmLock := firstOf(files, "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock")
 	switch {
 	case npmLock != "":
 		add(npmLock, "npm", "")
 	case files["package.json"] && !above["npm"] && npmDeclares(dir):
-		if otherLock != "" {
-			add("package.json", "npm", otherLock+" isn't read yet")
+		if files["bun.lockb"] {
+			add("package.json", "npm", "bun.lockb is binary, run bun install to write bun.lock")
 		} else {
 			add("package.json", "npm", noLock("npm install"))
 		}
 	}
-	locked["npm"] = locked["npm"] || npmLock != "" || otherLock != ""
+	locked["npm"] = locked["npm"] || npmLock != "" || files["bun.lockb"]
 
 	switch {
 	case files["composer.lock"]:
@@ -453,6 +452,48 @@ func FixCommand(p provider.Package, version string) string {
 	}
 	switch p.Source {
 	case "npm":
+		switch path.Base(p.Lockfile) {
+		case "pnpm-lock.yaml":
+			if p.Dependency {
+				return ""
+			}
+			spec := p.Name + "@" + version
+			if p.Entry != "" {
+				spec = p.Entry + "@npm:" + p.Name + "@" + version
+			}
+			cmd := "pnpm add " + spec
+			if p.Dev {
+				cmd = "pnpm add -D " + spec
+			}
+			if p.Path != "" {
+				cmd += " --dir " + p.Path
+			}
+			return cmd
+		case "yarn.lock":
+			if p.Dependency {
+				return ""
+			}
+			spec := p.Name + "@" + version
+			if p.Entry != "" {
+				spec = p.Entry + "@npm:" + p.Name + "@" + version
+			}
+			if p.Dev {
+				return "yarn add -D " + spec
+			}
+			return "yarn add " + spec
+		case "bun.lock":
+			if p.Dependency {
+				return ""
+			}
+			spec := p.Name + "@" + version
+			if p.Entry != "" {
+				spec = p.Entry + "@npm:" + p.Name + "@" + version
+			}
+			if p.Dev {
+				return "bun add -d " + spec
+			}
+			return "bun add " + spec
+		}
 		name, spec := p.Name, p.Name+"@"+version
 		if p.Entry != "" {
 			name, spec = p.Entry, p.Entry+"@npm:"+p.Name+"@"+version
