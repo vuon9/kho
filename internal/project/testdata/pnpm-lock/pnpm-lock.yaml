@@ -1,0 +1,70 @@
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    dependencies:
+      left-trim:
+        specifier: ^1.2.0
+        version: 1.2.3
+    devDependencies:
+      inkpot:
+        specifier: ^3.0.0
+        version: 3.1.0
+      quietlog:
+        specifier: ^0.2.0
+        version: 0.2.4(byteview@0.3.0)
+
+packages:
+
+  '@acme/strutil@0.9.0':
+    resolution: {integrity: sha512-AAAA}
+
+  byteview@0.2.1:
+    resolution: {integrity: sha512-AAAA}
+
+  byteview@0.3.0:
+    resolution: {integrity: sha512-AAAA}
+
+  inkpot@3.1.0:
+    resolution: {integrity: sha512-AAAA}
+
+  left-trim@1.2.3:
+    resolution: {integrity: sha512-AAAA}
+
+  quietlog@0.2.4:
+    resolution: {integrity: sha512-AAAA}
+
+  tinyhash@0.4.1:
+    resolution: {integrity: sha512-AAAA}
+
+  tinyhash@0.5.0:
+    resolution: {integrity: sha512-AAAA}
+
+snapshots:
+
+  '@acme/strutil@0.9.0':
+    dependencies:
+      byteview: 0.2.1
+
+  byteview@0.2.1: {}
+
+  byteview@0.3.0: {}
+
+  inkpot@3.1.0:
+    dependencies:
+      byteview: 0.3.0
+      tinyhash: 0.5.0
+
+  left-trim@1.2.3:
+    dependencies:
+      '@acme/strutil': 0.9.0
+      tinyhash: 0.4.1
+
+  quietlog@0.2.4(byteview@0.3.0):
+    dependencies:
+      byteview: 0.3.0
+
+  tinyhash@0.4.1: {}
+
+  tinyhash@0.5.0: {}

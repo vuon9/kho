@@ -37,6 +37,18 @@ type npmV1 struct {
 // the workspace member declaring a direct package and Entry the alias it is installed
 // under, as in "lod": "npm:lodash@4.17.15".
 func readNpm(dir, name string) ([]provider.Package, error) {
+	switch name {
+	case "pnpm-lock.yaml":
+		return readPnpm(dir, name)
+	case "yarn.lock":
+		return readYarn(dir, name)
+	case "bun.lock":
+		return readBun(dir, name)
+	}
+	return readNpmLock(dir, name)
+}
+
+func readNpmLock(dir, name string) ([]provider.Package, error) {
 	var lock struct {
 		Packages     map[string]npmEntry
 		Dependencies map[string]npmV1

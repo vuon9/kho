@@ -1,0 +1,9 @@
+{
+  "name": "web-app",
+  "dependencies": {
+    "left-trim": "^2.0.0"
+  },
+  "devDependencies": {
+    "quietlog": "^0.2.0"
+  }
+}

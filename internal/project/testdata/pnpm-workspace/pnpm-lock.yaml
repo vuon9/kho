@@ -1,0 +1,56 @@
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    dependencies:
+      left-trim:
+        specifier: ^1.2.0
+        version: 1.2.3
+
+  packages/api:
+    dependencies:
+      local-api:
+        specifier: workspace:*
+        version: link:../api
+      remote-git:
+        specifier: github:acme/demo#v1
+        version: github:acme/demo#v1
+
+  packages/web:
+    dependencies:
+      trim-old:
+        specifier: npm:left-trim@^1.0.0
+        version: left-trim@1.0.9
+    optionalDependencies:
+      palette:
+        specifier: ^1.2.0
+        version: 1.2.0
+    devDependencies:
+      quietlog:
+        specifier: ^0.2.0
+        version: 0.2.4
+
+packages:
+
+  left-trim@1.0.9:
+    resolution: {integrity: sha512-AAAA}
+
+  left-trim@1.2.3:
+    resolution: {integrity: sha512-AAAA}
+
+  palette@1.2.0:
+    resolution: {integrity: sha512-AAAA}
+
+  quietlog@0.2.4:
+    resolution: {integrity: sha512-AAAA}
+
+snapshots:
+
+  left-trim@1.0.9: {}
+
+  left-trim@1.2.3: {}
+
+  palette@1.2.0: {}
+
+  quietlog@0.2.4: {}

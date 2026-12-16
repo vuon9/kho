@@ -1,0 +1,38 @@
+/* made-up lockfile with comments and trailing commas */
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "bun-shop",
+      "dependencies": {
+        "left-trim": "1.2.3",
+        "trim-old": "npm:left-trim@1.0.9",
+      },
+      "devDependencies": {
+        "inkpot": "3.1.0",
+      },
+    },
+    "./packages/web": {
+      "name": "web-app",
+      "dependencies": {
+        "palette": "1.2.0",
+      },
+      "devDependencies": {
+        "quietlog": "0.2.4",
+      },
+    },
+  },
+  "packages": {
+    "left-trim": ["left-trim@1.2.3", "", { "dependencies": { "@acme/strutil": "0.9.0", "tinyhash": "0.4.1" } }, "sha512-AAAA"],
+    "trim-old": ["left-trim@1.0.9", "", {}, "sha512-AAAA"],
+    "inkpot": ["inkpot@3.1.0", "", { "dependencies": { "byteview": "0.3.0", "tinyhash": "0.5.0" } }, "sha512-AAAA"],
+    "palette": ["palette@1.2.0", "", { "dependencies": { "tinyhash": "0.4.1" } }, "sha512-AAAA"],
+    "quietlog": ["quietlog@0.2.4", "", {}, "sha512-AAAA"],
+    "@acme/strutil": ["@acme/strutil@0.9.0", "", { "dependencies": { "byteview": "0.2.1" } }, "sha512-AAAA"],
+    "byteview": ["byteview@0.2.1", "", {}, "sha512-AAAA"],
+    "tinyhash": ["tinyhash@0.4.1", "", {}, "sha512-AAAA"],
+    "inkpot/byteview": ["byteview@0.3.0", "", {}, "sha512-AAAA"],
+    "inkpot/tinyhash": ["tinyhash@0.5.0", "", {}, "sha512-AAAA"],
+  },
+}
