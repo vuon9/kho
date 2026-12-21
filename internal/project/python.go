@@ -297,24 +297,29 @@ func readRequirements(dir, name string) ([]provider.Package, error) {
 	}
 	lower := strings.ToLower(name)
 	dev := strings.Contains(lower, "dev") || strings.Contains(lower, "test")
-	text := strings.TrimPrefix(string(data), "\ufeff")
 	var pkgs []provider.Package
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.ReplaceAll(line, "\t", " ")
-		line, _, _ = strings.Cut(line, "#")
-		line, _, _ = strings.Cut(line, ";")
-		line, _, _ = strings.Cut(line, " --")
-		line = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line), `\`))
-		if strings.HasPrefix(line, "-") {
-			continue
+	for _, line := range strings.Split(string(data), "\n") {
+		if n, v, ok := requirement(line); ok {
+			pkgs = append(pkgs, provider.Package{Name: n, Version: v, Dev: dev})
 		}
-		n, v, ok := strings.Cut(line, "==")
-		n, _, _ = strings.Cut(n, "[")
-		n, v = strings.TrimSpace(n), strings.TrimSpace(strings.TrimPrefix(v, "="))
-		if !ok || n == "" || v == "" || strings.ContainsAny(v, "*,<>!~ ") {
-			continue
-		}
-		pkgs = append(pkgs, provider.Package{Name: n, Version: v, Dev: dev})
 	}
 	return pkgs, nil
+}
+
+func requirement(line string) (name, version string, ok bool) {
+	line = strings.ReplaceAll(strings.TrimPrefix(line, "\ufeff"), "\t", " ")
+	line, _, _ = strings.Cut(line, "#")
+	line, _, _ = strings.Cut(line, ";")
+	line, _, _ = strings.Cut(line, " --")
+	line = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line), `\`))
+	if strings.HasPrefix(line, "-") {
+		return "", "", false
+	}
+	n, v, ok := strings.Cut(line, "==")
+	n, _, _ = strings.Cut(n, "[")
+	n, v = strings.TrimSpace(n), strings.TrimSpace(strings.TrimPrefix(v, "="))
+	if !ok || n == "" || v == "" || strings.ContainsAny(v, "*,<>!~ ") {
+		return "", "", false
+	}
+	return n, v, true
 }

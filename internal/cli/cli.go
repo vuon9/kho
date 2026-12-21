@@ -81,9 +81,12 @@ usage:
   kho check [--json] [--refresh] [--require-complete[=uv,npm]] [--require uv,npm]
                                        am I safe? inventory plus known advisories
   kho check --project [folder] [--prod-only] [--json] [--refresh] [--require-images]
+            [--sarif <file>]
                                        is this project safe? reads its lockfiles
                                        and its images, not the machine;
-                                       --prod-only leaves out dev dependencies
+                                       --prod-only leaves out dev dependencies;
+                                       --sarif also writes the findings for
+                                       GitHub code scanning
   kho search <query...> [--source brew,npm] [--limit N] [--json]
                                        find packages this machine does not have;
                                        --source narrows it, --limit caps each
@@ -833,8 +836,13 @@ func (env Env) check(args []string) int {
 	fs.Var(requireComplete, "require-complete", "fail when a manager or source could not be read; add =uv,npm for named sources")
 	require := fs.String("require", "", "comma separated sources that must be readable, like uv,npm")
 	requireImages := fs.Bool("require-images", false, "with --project, also fail on a stale image, and on an image kho could not read")
+	sarifFile := fs.String("sarif", "", "with --project, also write the findings to this file as SARIF, for GitHub code scanning")
 	rest, err := parse(fs, args)
 	if err != nil {
+		return ExitUsage
+	}
+	if *sarifFile != "" && !*inProject {
+		fmt.Fprintln(env.Err, "--sarif points at lines in a project's files, so it needs --project")
 		return ExitUsage
 	}
 	completeOn, completeAll, completeSources, ok := parseRequireComplete(requireComplete.value)
@@ -851,7 +859,7 @@ func (env Env) check(args []string) int {
 			fmt.Fprintln(env.Err, "--require-complete takes a source list only for a machine check")
 			return ExitUsage
 		}
-		return env.checkProject(rest, *refresh, *prodOnly, *asJSON, completeOn, *requireImages)
+		return env.checkProject(rest, *refresh, *prodOnly, *asJSON, completeOn, *requireImages, *sarifFile)
 	}
 	required, unknown := splitSources(*require)
 	if len(unknown) > 0 {
@@ -968,7 +976,7 @@ func imageRisk(refs []image.Ref, staleCounts bool) (atRisk, incomplete bool) {
 // A lockfile that could not be read, a manifest with no lockfile, or a scan
 // that stopped early leaves the report incomplete, so a clean verdict never
 // covers what wasn't read.
-func (env Env) checkProject(args []string, refresh, prodOnly, asJSON, requireComplete, requireImages bool) int {
+func (env Env) checkProject(args []string, refresh, prodOnly, asJSON, requireComplete, requireImages bool, sarifFile string) int {
 	dir := "."
 	if len(args) > 0 {
 		dir = args[0]
@@ -1050,6 +1058,12 @@ func (env Env) checkProject(args []string, refresh, prodOnly, asJSON, requireCom
 	}
 	if requireComplete && !packageComplete || requireImages && !imageComplete {
 		fmt.Fprintf(env.Err, "check was not complete: %s\n", whyProjectIncomplete(r, unread))
+	}
+	if sarifFile != "" {
+		if err := writeSarif(sarifFile, r, dir); err != nil {
+			fmt.Fprintln(env.Err, err)
+			return ExitError
+		}
 	}
 	switch {
 	case !r.Safe:

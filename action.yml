@@ -1,0 +1,75 @@
+name: kho
+description: Check a project's lockfiles and container images, and show each finding on the pull request line that caused it
+author: vuon9
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  path:
+    description: The folder to check. Use this action once per folder when a repository holds several projects.
+    default: .
+  prod-only:
+    description: Set to true to leave out dev dependencies.
+    default: "false"
+  upload:
+    description: Set to false to skip code scanning, as in a private repository without GitHub Code Security. The job still fails on a finding.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Install kho
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        # The manifest holds the version of the release this action was checked out at.
+        version=$(jq -r '.["."]' "$GITHUB_ACTION_PATH/.release-please-manifest.json")
+        case "$RUNNER_OS" in
+          Linux) os=linux ;;
+          macOS) os=darwin ;;
+          *) echo "::error::kho runs on Linux and macOS, not $RUNNER_OS"; exit 1 ;;
+        esac
+        case "$RUNNER_ARCH" in
+          X64) arch=amd64 ;;
+          ARM64) arch=arm64 ;;
+          *) echo "::error::kho has no build for $RUNNER_ARCH"; exit 1 ;;
+        esac
+        dir="$RUNNER_TEMP/kho"
+        archive="kho_${version}_${os}_${arch}.tar.gz"
+        mkdir -p "$dir"
+        gh release download "v$version" --repo vuon9/kho --pattern "$archive" --dir "$dir" --clobber
+        gh attestation verify "$dir/$archive" --repo vuon9/kho \
+          --signer-workflow vuon9/kho/.github/workflows/release.yml
+        tar -xzf "$dir/$archive" -C "$dir" kho
+
+    - name: Check the project
+      id: check
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.path }}
+        PROD_ONLY: ${{ inputs.prod-only }}
+      run: |
+        sarif="$(mktemp -d "$RUNNER_TEMP/kho-sarif.XXXXXX")/kho.sarif"
+        code=0
+        "$RUNNER_TEMP/kho/kho" check --project "$PROJECT" --prod-only="$PROD_ONLY" --sarif "$sarif" || code=$?
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+        if [ -f "$sarif" ]; then
+          echo "sarif=$sarif" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Upload the findings to code scanning
+      if: inputs.upload == 'true' && steps.check.outputs.sarif != ''
+      uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      with:
+        sarif_file: ${{ steps.check.outputs.sarif }}
+        # One category per folder, so checking a second folder doesn't replace the first one's alerts.
+        category: kho/${{ inputs.path }}
+
+    - name: Fail on a finding
+      if: steps.check.outputs.code != '0'
+      shell: bash
+      env:
+        CODE: ${{ steps.check.outputs.code }}
+      run: exit "$CODE"

@@ -70,7 +70,7 @@ The CLI does the same from a script. JSON goes to stdout, everything else to std
 | Command | Does |
 |---|---|
 | `kho check [--json] [--refresh] [--require-complete[=uv,npm]] [--require uv,npm]` | the machine's packages and their advisories |
-| `kho check --project [folder] [--prod-only] [--json] [--refresh] [--require-images]` | the same for a folder's lockfiles and images |
+| `kho check --project [folder] [--prod-only] [--json] [--refresh] [--require-images] [--sarif <file>]` | the same for a folder's lockfiles and images |
 | `kho search <query...> [--source brew,npm] [--limit N] [--json]` | find packages this machine does not have; `--source docker` finds images on Docker Hub |
 | `kho show <source>/<name> [--json]` | one package, with every advisory |
 | `kho install <source>/<name>@<version\|latest> [--yes] [--json]` | install, upgrade or downgrade one package |
@@ -142,8 +142,6 @@ npx skills add vuon9/kho --skill use-kho -g
 
 Then ask "/use-kho am I safe?" or "/use-kho fix what's vulnerable". The agent reports each risk with the version that fixes it, and changes a package only after you say yes to it.
 
-In CI, `kho check --project . --prod-only --json` exits 3 when a pull request adds a vulnerable dependency.
-
 <details>
 <summary>A daily report from your agent</summary>
 
@@ -159,9 +157,39 @@ from the task; I'll approve updates in a conversation.
 
 </details>
 
+## In pull requests
+
+The kho GitHub Action checks the project on every pull request, and fails when a dependency has a known advisory or an image's tag is gone or past its end of life. Each finding goes to GitHub code scanning, and one on a line the pull request changed shows up right there, with the version that fixes it.
+
+```yaml
+# .github/workflows/kho.yml
+name: kho
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"   # new advisories, without a push
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: vuon9/kho@v0.1.21   # or the release's commit
+        with:
+          prod-only: true
+```
+
+Keep the run on `main`: GitHub compares a pull request with it to tell new findings from old ones. `path` checks another folder. Code scanning is free for public repositories and needs GitHub Code Security for private ones; `upload: false` leaves it out, and the job still fails on a finding.
+
+On other CI, `kho check --project . --prod-only` exits 3 on a finding, and `--sarif <file>` writes the same findings for any tool that reads SARIF.
+
 ## What leaves your machine
 
-To check versions and advisories, kho asks the services below about the packages and images you have, so each one learns those names and sees your IP address. A search sends the words you type. Nothing else is sent: no analytics, no paths, no file contents. Your GitHub token stays in memory and goes only to GitHub's API.
+To check versions and advisories, kho asks the services below about the packages and images you have, so each one learns those names and sees your IP address. A search sends the words you type. Nothing else is sent: no analytics, no paths, no file contents. The GitHub Action also uploads its findings, with their file paths, to your own repository on GitHub. Your GitHub token stays in memory and goes only to GitHub's API.
 
 <details>
 <summary>Every service kho asks, and what it learns</summary>

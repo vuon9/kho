@@ -56,6 +56,7 @@ kho check --project --json                   # this folder's lockfiles, not the 
 kho check --project ../api --json            # another folder
 kho check --project --prod-only --json       # dev dependencies stay out of the verdict
 kho check --project --require-images --json  # 4 when an image could not be resolved
+kho check --project --sarif kho.sarif        # also writes the findings as SARIF, for GitHub code scanning
 ```
 
 kho parses `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `go.mod`, `uv.lock`, `poetry.lock`, pinned `requirements*.txt` and `Cargo.lock` itself, four folders deep, and never runs the project's tools. Check a deeper folder directly. `--require` is for the machine only. With `--project`, `--require-complete` takes no source list.
@@ -63,6 +64,7 @@ kho parses `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.l
 - Each finding adds `lockfile`, `dev`, and `via`, the chain of packages that pulls it in. Its `fix` is the project's own command, run in that lockfile's folder (`npm update qs`). Never use `kho install` for a project dependency.
 - `project.lockfiles[]` lists what was read. A manifest with no lockfile, a lockfile that failed, a folder too deep, or a scan that stopped early sets `complete: false` and is named in `notCovered` or `errors`. Under `--require-complete` these, or no lockfiles at all, exit 4.
 - `images[]` covers every `FROM` in Dockerfiles and `image:` in compose files, with `state`, `presence` (`local`, `missing`, `unknown`), `upstream`, `eol`, `file` and `line`. kho never pulls an image or reads inside one, so a state is not a vulnerability claim. `eol` or `gone` puts the project at risk; `stale` is only a hint unless `--require-images` is set. A reference chosen at build time is `unresolved` and names its variable.
+- `--sarif` exits 1 and writes no file when OSV could not be asked. To set up CI, use the `vuon9/kho` GitHub Action from the README instead of calling it yourself.
 
 ## Report
 
