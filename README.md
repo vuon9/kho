@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/ddc277ea-5c91-493d-a01d-da8debc8c9b9
 - **One list** of the machine's packages, a project's dependencies, and the images they name, with installed and latest versions.
 - **Advisory checks** from [OSV](https://osv.dev), Homebrew's own scanner and [skills.sh](https://skills.sh), plus [endoflife.date](https://endoflife.date) release lines for mise, with the version that fixes each finding.
 - **Find and install** packages the machine does not have yet.
-- **Nothing changes without a yes.** Install, upgrade and remove show the command first. A project is only ever read.
+- **Nothing changes without a yes.** Install, upgrade and remove show the command first, and an install warns when the version came out less than 3 days ago. A project is only ever read.
 
 ## Install
 

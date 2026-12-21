@@ -85,7 +85,9 @@ func parseNpmOutdated(data []byte) (map[string]string, error) {
 func (Npm) Deps(_ context.Context, p Package) ([]Dep, error) { return p.Deps, nil }
 
 func (Npm) Versions(ctx context.Context, p Package) ([]Release, error) {
-	out, err := run(ctx, "npm", "view", p.Name, "time", "repository", "--json")
+	// npm prints a lone field bare, without its key, so a package with no
+	// repository needs name beside time.
+	out, err := run(ctx, "npm", "view", p.Name, "name", "time", "repository", "--json")
 	if err != nil {
 		return nil, err
 	}

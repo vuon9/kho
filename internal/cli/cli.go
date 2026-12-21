@@ -1824,7 +1824,9 @@ type InstallResult struct {
 	Error   string   `json:"error,omitempty"`
 	// New is true when kho installs a package the machine did not have, so
 	// From is empty and the command came from InstallNewCmd.
-	New bool `json:"new,omitempty"`
+	New       bool      `json:"new,omitempty"`
+	Published time.Time `json:"published,omitzero"`
+	Notes     []string  `json:"notes,omitempty"`
 }
 
 // Nothing but a version the registry lists reaches the package manager, and
@@ -1862,18 +1864,23 @@ func (env Env) install(args []string) int {
 			fmt.Fprintln(env.Err, err)
 			return ExitError
 		}
-		if p.Source != "brew" && p.Source != "cask" && p.Source != "skills" {
-			if err := env.published(ctx, p, version); err != nil {
-				fmt.Fprintln(env.Err, err)
-				return ExitError
-			}
+		rel, err := env.release(ctx, p, version)
+		if err != nil && listsVersions(p) {
+			fmt.Fprintln(env.Err, err)
+			return ExitError
 		}
-		res = InstallResult{Package: ref, From: p.Version, To: version, Command: cmd.Args}
+		res = InstallResult{Package: ref, From: p.Version, To: version, Command: cmd.Args, Published: rel.Date}
 	} else {
 		var code int
 		res, cmd, code = env.installNew(ctx, ref, version, errs)
 		if code != ExitOK {
 			return code
+		}
+	}
+	if note := provider.AgeNote(res.Published, env.Now()); note != "" {
+		res.Notes = append(res.Notes, note)
+		if !*asJSON {
+			fmt.Fprintf(env.Err, "note: %s\n", note)
 		}
 	}
 	if *yes {
@@ -1958,19 +1965,18 @@ func (env Env) installNew(ctx context.Context, ref, version string, errs map[str
 		return res, nil, ExitError
 	}
 	res.To = version
-	if candidate.Source != "brew" && candidate.Source != "cask" && candidate.Source != "skills" {
-		if err := env.published(ctx, candidate, version); err != nil {
-			if candidate.Source != "go" {
-				fmt.Fprintln(env.Err, err)
-				return res, nil, ExitError
-			}
-			// A Go package path is not a module path, so the proxy may not
-			// list the version kho asked for. go install changes nothing when
-			// that check fails, so the command is the final check.
-			fmt.Fprintf(env.Err, "note: %s; go install is the final check\n", err)
+	rel, err := env.release(ctx, candidate, version)
+	if err != nil && listsVersions(candidate) {
+		if candidate.Source != "go" {
+			fmt.Fprintln(env.Err, err)
+			return res, nil, ExitError
 		}
+		// A Go package path is not a module path, so the proxy may not
+		// list the version kho asked for. go install changes nothing when
+		// that check fails, so the command is the final check.
+		fmt.Fprintf(env.Err, "note: %s; go install is the final check\n", err)
 	}
-	res.Command = cmd.Args
+	res.Command, res.Published = cmd.Args, rel.Date
 	return res, cmd, ExitOK
 }
 
@@ -2178,27 +2184,41 @@ func (env Env) removeMiss(ref string, packages []provider.Package, errs map[stri
 	return ref + " is not installed", ExitError
 }
 
-func (env Env) published(ctx context.Context, p provider.Package, version string) error {
+// Homebrew and the skills CLI install only their newest, and their version
+// lists come from GitHub, so a version missing there is no reason to refuse.
+func listsVersions(p provider.Package) bool {
+	return p.Source != "brew" && p.Source != "cask" && p.Source != "skills"
+}
+
+func (env Env) release(ctx context.Context, p provider.Package, version string) (provider.Release, error) {
 	pr := env.provider(p)
 	if pr == nil {
-		return fmt.Errorf("no provider for %s", p.Source)
+		return provider.Release{}, fmt.Errorf("no provider for %s", p.Source)
 	}
 	rels, err := pr.Versions(ctx, p)
 	if err != nil {
-		return fmt.Errorf("could not list %s versions: %w", p.Name, err)
+		return provider.Release{}, fmt.Errorf("could not list %s versions: %w", p.Name, err)
+	}
+	// A skill's version is a folder hash and its releases are commits, so they
+	// never match by name.
+	if p.Source == "skills" && len(rels) > 0 {
+		return rels[0], nil
+	}
+	if p.Source == "brew" {
+		version = provider.BrewVersion(version)
 	}
 	for _, r := range rels {
 		if r.Version == version || provider.TagVersion(r.Version) == provider.TagVersion(version) {
-			return nil
+			return r, nil
 		}
 	}
 	if p.Source == "go" && env.Major != nil {
 		if path := env.Major(ctx, p.Origin, version); path != "" {
-			return fmt.Errorf("%s has no published version %q in %s, but %s does; kho cannot install across a major module yet",
+			return provider.Release{}, fmt.Errorf("%s has no published version %q in %s, but %s does; kho cannot install across a major module yet",
 				p.Name, version, p.Origin, path)
 		}
 	}
-	return fmt.Errorf("%s has no published version %q", p.Name, version)
+	return provider.Release{}, fmt.Errorf("%s has no published version %q", p.Name, version)
 }
 
 func (env Env) history(args []string) int {

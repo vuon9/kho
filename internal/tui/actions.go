@@ -60,7 +60,7 @@ func (m *model) askInstall() {
 		return
 	}
 	if m.inResults() && m.isCandidate(p) && p.Source == "skills" {
-		m.askInstallNew(p, provider.SkillNewest)
+		m.askInstallNew(p, provider.Release{Version: provider.SkillNewest})
 		return
 	}
 	r, ok2 := at(m.currentVersions(), m.sideCursor)
@@ -68,7 +68,7 @@ func (m *model) askInstall() {
 		return
 	}
 	if m.isCandidate(p) {
-		m.askInstallNew(p, r.Version)
+		m.askInstallNew(p, r)
 		return
 	}
 	version := r.Version
@@ -108,6 +108,9 @@ func (m *model) askInstall() {
 		lines = append(lines, red().Render(fmt.Sprintf("⚠ %d known advisories affect %s", affected, r.Version)))
 	case eco != "" && m.db.HistoryFresh(eco, name, now()):
 		lines = append(lines, green().Render("✓ no known advisories in "+r.Version))
+	}
+	if line := ageLine(r); line != "" {
+		lines = append(lines, line)
 	}
 	lines = append(lines, faint().Render("runs  ")+strings.Join(cmd.Args, " "), "", accent().Render("y")+faint().Render(" run it   ")+accent().Render("n")+faint().Render(" cancel"))
 	title := arrow + " " + verb + " " + p.Name

@@ -98,9 +98,11 @@ To install a package result, follow the steps below with `<source>/<name>@latest
 One package at a time:
 
 1. Dry run: `kho install pipx/bramble@26.10.1`. The version is required; `latest` is accepted.
-2. Show the user the command and the version change. Wait for a yes for this package.
+2. Show the user the command, the version change and every `notes` line. Wait for a yes for this package.
 3. Run it: `kho install pipx/bramble@26.10.1 --yes --json`.
 4. Verify with `kho check --json`, and show what ran with `kho history --changes --json -n 5`.
+
+A version published less than 3 days ago still installs, but `notes` says how old it is (on stderr without `--json`): no advisory yet is weak evidence for it, so offer an older version or a wait. `publish date unknown` means kho could not tell, not that the version is old. `published` is the date, left out when unknown. For Go it is the commit's date. Dependencies' ages are not checked.
 
 kho refuses pinned packages, versions the registry never published, older Homebrew versions and older skill commits. A Go tool on a new major lives at a new module path (`example.com/tool/v2`). The refusal names that path, and with the user's yes the fix is `go install <that path>/cmd/<tool>@<version>`.
 

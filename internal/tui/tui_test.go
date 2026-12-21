@@ -87,7 +87,7 @@ func fakes(t *testing.T) []provider.Provider {
 			{Source: "pipx", Name: "bramble", Version: "22.12.0", Latest: "26.10.1", Outdated: true},
 			{Source: "pipx", Name: "inkwell", Version: "9.0.2", Latest: "9.0.2"},
 		}, versions: map[string][]provider.Release{"bramble": {
-			{Version: "26.10.1", Notes: "Big release"}, {Version: "24.3.0"}, {Version: "22.12.0"}, {Version: "21.12.0"},
+			{Version: "26.10.1", Notes: "Big release", Date: clock.Add(-6 * time.Hour)}, {Version: "24.3.0", Date: clock.Add(-90 * 24 * time.Hour)}, {Version: "22.12.0"}, {Version: "21.12.0"},
 		}}},
 		fake{name: "mise", err: errors.New("mise ls: boom")},
 		fake{name: "skills", pkgs: []provider.Package{
@@ -326,6 +326,11 @@ func TestView(t *testing.T) {
 		{id: "brew can't go back a version", keys: []string{"l", "v", "j", "j", "enter"}, want: []string{"Can't change anvil", "Homebrew can only install the newest version, 0.2.94"}},
 		{id: "a downgrade warns about advisories", keys: keys(bramble, []string{"l", "v", "j", "j", "j", "enter"}),
 			want: []string{"⬇ Downgrade bramble?", "⚠ 1 known advisories affect 21.12.0", "runs  pipx install --force bramble==21.12.0"}},
+		{id: "a very new version warns before the upgrade", keys: keys(bramble, []string{"l", "v", "enter"}),
+			want: []string{"⬆ Upgrade bramble?", "⚠ published 6 hours ago; a bad release may not be reported yet"}},
+		{id: "an older version has no age line", keys: keys(bramble, []string{"l", "v", "j", "enter"}),
+			want: []string{"⬆ Upgrade bramble?"}, lacks: []string{"published", "publish date"}},
+		{id: "a version with no date says so", keys: []string{"l", "v", "enter"}, want: []string{"⬆ Upgrade anvil?", "publish date unknown"}},
 		{id: "n cancels", keys: []string{"l", "v", "enter", "n"}, lacks: []string{"⬆ Upgrade anvil?"}},
 		{id: "links list every agent", keys: []string{"G", "5"}, want: []string{"AGENT", "claude", "🔗 linked", "cursor", "· none", "codex", "≈ shared"}},
 		{id: "skill info shows who sees it", keys: []string{"G"}, want: []string{"🔗 Seen by 2 agents"}},
