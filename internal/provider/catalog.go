@@ -5,9 +5,9 @@ import "context"
 // Search returns the manager's own order, at most limit rows, and never sets
 // Version: these are packages the machine may not have.
 //
-// A manager that has no keyword search does not implement Searcher. pipx and
-// uv are exact-name only, Go searches keywords through GitHub, and mise is
-// deferred.
+// A manager that has no keyword search does not implement Searcher. Go, pipx
+// and uv search keywords through GitHub, and mise is deferred. bun, pnpm and
+// yarn only find exact names, because a search would repeat npm's results.
 type Searcher interface {
 	Search(ctx context.Context, query string, limit int) ([]Package, error)
 }
@@ -71,6 +71,8 @@ var (
 	_ Searcher = Pipx{}
 	_ Searcher = Uv{}
 	_ Searcher = Skills{}
+	_ Searcher = Cargo{}
+	_ Searcher = Gem{}
 	_ Finder   = Skills{}
 
 	_ Finder = Brew{}
@@ -79,6 +81,11 @@ var (
 	_ Finder = Pipx{}
 	_ Finder = Uv{}
 	_ Finder = GoBin{}
+	_ Finder = Cargo{}
+	_ Finder = Gem{}
+	_ Finder = Bun{}
+	_ Finder = Pnpm{}
+	_ Finder = Yarn{}
 )
 
 // A product choice, not a capability: the interfaces would allow these, but

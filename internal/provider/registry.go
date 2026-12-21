@@ -21,6 +21,8 @@ var httpClient = &http.Client{Timeout: 15 * time.Second}
 
 const khoUserAgent = "kho (https://github.com/vuon9/kho)"
 
+var khoHeader = http.Header{"User-Agent": {khoUserAgent}}
+
 // A failed lookup leaves that package's latest unknown and says why in its note.
 func fillLatest(ctx context.Context, pkgs []Package, lookup func(context.Context, Package) (string, error)) []Package {
 	var g errgroup.Group

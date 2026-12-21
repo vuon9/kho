@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+
+	"github.com/vuon9/kho/internal/vuln"
 )
 
 // p comes from a Searcher or a Finder, so Version is empty and Latest is the
@@ -35,6 +37,14 @@ func InstallNewCmd(p Package, version string) (*exec.Cmd, error) {
 		return exec.Command("brew", "install", "--formula", p.Name), nil
 	case "npm":
 		return exec.Command("npm", "install", "-g", p.Name+"@"+version), nil
+	case "bun", "pnpm":
+		return homeCommand(p.Source, "add", "-g", p.Name+"@"+version), nil
+	case "yarn":
+		return homeCommand("yarn", "global", "add", p.Name+"@"+version), nil
+	case "cargo":
+		return homeCommand("cargo", "install", p.Name+"@"+version), nil
+	case "gem":
+		return homeCommand("gem", "install", p.Name, "-v", version), nil
 	case "pipx":
 		return exec.Command("pipx", "install", p.Name+"=="+version), nil
 	case "uv":
@@ -57,6 +67,9 @@ func InstallCmd(p Package, version string) (*exec.Cmd, error) {
 	if p.Pinned {
 		return nil, fmt.Errorf("%s is pinned, so kho leaves it where it is", p.Name)
 	}
+	if OffRegistry(p) {
+		return nil, fmt.Errorf("%s was installed from %s, not a registry, so kho can't choose a version of it", p.Name, p.Origin)
+	}
 	switch p.Source {
 	case "brew", "cask":
 		if TagVersion(version) != TagVersion(p.Latest) {
@@ -68,6 +81,18 @@ func InstallCmd(p Package, version string) (*exec.Cmd, error) {
 		return exec.Command("brew", "upgrade", p.Name), nil
 	case "npm":
 		return exec.Command("npm", "install", "-g", p.Name+"@"+version), nil
+	case "bun", "pnpm":
+		return homeCommand(p.Source, "add", "-g", p.Name+"@"+version), nil
+	case "yarn":
+		return homeCommand("yarn", "global", "add", p.Name+"@"+version), nil
+	case "cargo":
+		return homeCommand("cargo", "install", p.Name+"@"+version), nil
+	case "gem":
+		// gem keeps versions side by side and Ruby loads the newest.
+		if vuln.Compare(version, p.Version) < 0 {
+			return nil, fmt.Errorf("gem would keep %s %s beside the older one, and Ruby loads the newest", p.Name, p.Version)
+		}
+		return homeCommand("gem", "install", p.Name, "-v", version), nil
 	case "pipx":
 		return exec.Command("pipx", "install", "--force", p.Name+"=="+version), nil
 	case "uv":

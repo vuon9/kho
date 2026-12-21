@@ -78,7 +78,7 @@ The CLI does the same from a script. JSON goes to stdout, everything else to std
 | `kho history [--json] [--changes] [-n N]` | the commands kho ran, newest first |
 | `kho list` | every package as JSON |
 
-The source names are `brew`, `cask`, `npm`, `composer`, `pipx`, `uv`, `mise`, `go`, `skills`, `dpkg` and `dnf`. Exit codes: 0 ok or safe, 1 error, 2 usage, 3 at risk, 4 incomplete scan under `--require` or `--require-complete`. [skills/use-kho/SKILL.md](skills/use-kho/SKILL.md) documents every JSON field.
+The source names are `brew`, `cask`, `npm`, `bun`, `pnpm`, `yarn`, `composer`, `pipx`, `uv`, `cargo`, `gem`, `mise`, `go`, `skills`, `dpkg` and `dnf`. Exit codes: 0 ok or safe, 1 error, 2 usage, 3 at risk, 4 incomplete scan under `--require` or `--require-complete`. [skills/use-kho/SKILL.md](skills/use-kho/SKILL.md) documents every JSON field.
 
 <details>
 <summary>Every status, and what it means</summary>
@@ -120,17 +120,20 @@ The source names are `brew`, `cask`, `npm`, `composer`, `pipx`, `uv`, `mise`, `g
 | npm | ✓ | ✓ | ✓ | OSV, plus direct dependencies |
 | Composer | ✓ | ✓ | ✓ | OSV, plus every dependency |
 | Go | ✓ | ✓ | ✓ | OSV, plus every module built in |
+| Ruby gems | ✓ | ✓ | ✓ | OSV, plus every dependency |
+| bun, pnpm, Yarn 1 | ✓ | ✓ | exact name | OSV, plus direct dependencies |
 | uv | ✓ | ✓ | ✓ | OSV |
+| Cargo | ✓ | ✓ | ✓ | OSV |
 | dpkg (Debian, Ubuntu) | ✓ |  |  | OSV, scoped to the distribution release |
 | Docker images | ✓ | ✓ | ✓ | trivy, on request |
 | Homebrew | ✓ |  | ✓ | Homebrew's own scan, formulae only |
 | pipx | ✓ |  | ✓ | OSV |
 | Agent skills | ✓ |  | ✓ | skills.sh audits (Gen, Socket, Snyk) |
-| Cargo, pip, Poetry |  | ✓ |  | OSV |
+| pip, Poetry |  | ✓ |  | OSV |
 | dnf (Fedora 41 and later) | ✓ |  |  | not covered: OSV has no Fedora ecosystem |
 | mise | ✓ |  |  | endoflife.date release lines, no OSV |
 
-Rows go from the most supported to the least. kho reads each manager's own output for the machine (its JSON where it has one, `dpkg-query` fields otherwise), and parses a project's lockfiles itself so it never runs a project's code. For npm projects it reads `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` and `bun.lock`. Go and Python keyword searches go through GitHub's repository search, so they are best effort. A Go query can also be a module path or a pkg.go.dev URL, a Python query a pypi.org page, a skill an `owner/repo/skill` path, and an image a hub.docker.com page. Image search covers public Docker Hub images only.
+Rows go from the most supported to the least. kho reads each manager's own output for the machine (its JSON where it has one, its text output or installed manifests otherwise), and parses a project's lockfiles itself so it never runs a project's code. For npm projects it reads `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` and `bun.lock`. On macOS it skips the Ruby that comes with the system, whose gems only a system update can change. A crate or a bun, pnpm or yarn package installed from git, a folder or an alias is listed, but has no registry to check it against. Go and Python keyword searches go through GitHub's repository search, so they are best effort. A Go query can also be a module path or a pkg.go.dev URL, a Python query a pypi.org page, a skill an `owner/repo/skill` path, and an image a hub.docker.com page. Image search covers public Docker Hub images only.
 
 ## For agents
 
@@ -168,15 +171,16 @@ To check versions and advisories, kho asks the services below about the packages
 
 | Where | What it learns | Asked by |
 |---|---|---|
-| OSV (`api.osv.dev`) | names and versions of npm, PyPI, Go, Packagist, crates.io and dpkg source packages, with the distribution release for dpkg; packages' dependencies, including every package in a project's lockfiles; and, through `brew vulns`, the source repository and tag of each installed Homebrew formula and of a formula you select in search results | kho |
+| OSV (`api.osv.dev`) | names and versions of npm, PyPI, Go, Packagist, crates.io, RubyGems and dpkg source packages, with the distribution release for dpkg; packages' dependencies, including every package in a project's lockfiles; and, through `brew vulns`, the source repository and tag of each installed Homebrew formula and of a formula you select in search results | kho |
 | PyPI (`pypi.org`) | names of pipx and uv packages, of Python search results and exact-name lookups, and of a project's direct Python dependencies | kho |
 | Go module proxy (`proxy.golang.org`) | module paths of `go install` binaries, and of a project's direct Go modules | kho |
 | GitHub API (`api.github.com`) | repositories of skills and of packages that link one; repositories matching a Go or Python search, their file trees, and a new skill's SKILL.md; for a Homebrew finding fixed by a commit, that commit and the formula's releases | kho |
 | raw.githubusercontent.com | the `go.mod`, `pyproject.toml` or `setup.cfg`/`setup.py` of repositories matching a search, and a new skill's SKILL.md | kho |
 | skills.sh | skill names and their repositories; the words you search for | kho |
-| npm registry | names of global npm packages, of a project's direct npm dependencies, and the words you search for | `npm outdated`, `npm view`, `npm search`, and kho |
+| npm registry | names of global npm, bun, pnpm and yarn packages, of a project's direct npm dependencies, and the words you search for | `npm outdated`, `npm view`, `npm search`, and kho |
 | Packagist (`repo.packagist.org`) | names of global Composer packages, and of a project's direct Composer dependencies | `composer global outdated`, and kho |
-| crates.io | names of a project's direct Rust crates | kho |
+| crates.io | names of installed crates, of a project's direct Rust crates, and the words you search for | kho |
+| RubyGems (`rubygems.org`) | names of installed gems that did not come with Ruby, of a project's direct gems, and the words you search for | kho |
 | mise's sources | names of mise tools | `mise outdated`, `mise ls-remote` |
 | Docker Hub API (`hub.docker.com`) | tag names, digests and push dates of an image's release line; the words you search for on the docker panel or with `--source docker`, and the tags of a result you open | kho |
 | Docker registries (`mirror.gcr.io`, then `public.ecr.aws`, then `registry-1.docker.io`, or the registry a reference names) | which image a reference points to: its manifest and config, never a layer; and before a pull, whether a mirror has the tag, so docker pulls it from there instead of Docker Hub | kho, and `docker pull` |

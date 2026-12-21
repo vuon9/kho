@@ -646,6 +646,10 @@ func TestQuery(t *testing.T) {
 		{"so is a pinned requirements.txt line", Package{Source: "pip", Name: "InkPot", Version: "3.1.0"}, vuln.Query{Ecosystem: "PyPI", Name: "inkpot", Version: "3.1.0"}, true},
 		{"composer asks Packagist", Package{Source: "composer", Name: "acme/ledger", Version: "2.4.0"}, vuln.Query{Ecosystem: "Packagist", Name: "acme/ledger", Version: "2.4.0"}, true},
 		{"cargo asks crates.io", Package{Source: "cargo", Name: "tinyhash", Version: "1.0.5"}, vuln.Query{Ecosystem: "crates.io", Name: "tinyhash", Version: "1.0.5"}, true},
+		{"a crate built from a folder may only share a name with crates.io", Package{Source: "cargo", Name: "localtool", Version: "0.1.0", Origin: "/home/dev/localtool"}, vuln.Query{}, false},
+		{"a pnpm alias is not the package of that name", Package{Source: "pnpm", Name: "trim-old", Version: "1.0.9", Origin: "npm:left-trim@1.0.9"}, vuln.Query{}, false},
+		{"a yarn global asks npm", Package{Source: "yarn", Name: "left-trim", Version: "1.2.3", Origin: "npmjs.com"}, vuln.Query{Ecosystem: "npm", Name: "left-trim", Version: "1.2.3"}, true},
+		{"a gem asks RubyGems, even one that comes with Ruby", Package{Source: "gem", Name: "inkpot", Version: "3.1.0", Origin: "Ruby"}, vuln.Query{Ecosystem: "RubyGems", Name: "inkpot", Version: "3.1.0"}, true},
 		{"a go package is known by its module", Package{Source: "go", Name: "tidyup", Origin: "example.com/tidyup", Version: "v0.23.0"}, vuln.Query{Ecosystem: "Go", Name: "example.com/tidyup", Version: "v0.23.0"}, true},
 		{"a Composer branch is not a release to ask about", Package{Source: "composer", Name: "acme/ledger", Version: "dev-main"}, vuln.Query{}, false},
 		{"nor is a branch alias", Package{Source: "composer", Name: "acme/ledger", Version: "2.x-dev"}, vuln.Query{}, false},
@@ -675,6 +679,8 @@ func TestDepQuery(t *testing.T) {
 		{"brew has no OSV ecosystem", "brew", Dep{Name: "openssl@4", Version: "4.1.0"}, vuln.Query{}, false},
 		{"a go module", "go", Dep{Name: "example.org/net", Version: "v0.50.0"}, vuln.Query{Ecosystem: "Go", Name: "example.org/net", Version: "v0.50.0"}, true},
 		{"an npm dependency", "npm", Dep{Name: "left-trim", Version: "1.0.2"}, vuln.Query{Ecosystem: "npm", Name: "left-trim", Version: "1.0.2"}, true},
+		{"a bun one", "bun", Dep{Name: "left-trim", Version: "1.0.2"}, vuln.Query{Ecosystem: "npm", Name: "left-trim", Version: "1.0.2"}, true},
+		{"a gem dependency is a package of its own too", "gem", Dep{Name: "tinyhash", Version: "0.4.1"}, vuln.Query{}, false},
 		{"a composer dependency is a package of its own, asked about directly", "composer", Dep{Name: "acme/strings", Version: "1.2.0"}, vuln.Query{}, false},
 	}
 	for _, tt := range tests {
@@ -702,6 +708,13 @@ func TestInstallCmd(t *testing.T) {
 	}{
 		{"a project package is never changed", Package{Source: "npm", Name: "left-trim", Lockfile: "web/package-lock.json"}, "1.0.3", "", "left-trim comes from web/package-lock.json, and kho doesn't change project lockfiles"},
 		{"npm installs any version", Package{Source: "npm", Name: "diffkit"}, "0.23.0", "npm install -g diffkit@0.23.0", ""},
+		{"bun adds the version globally", Package{Source: "bun", Name: "diffkit"}, "0.23.0", "bun add -g diffkit@0.23.0", ""},
+		{"pnpm too", Package{Source: "pnpm", Name: "diffkit"}, "0.23.0", "pnpm add -g diffkit@0.23.0", ""},
+		{"yarn too", Package{Source: "yarn", Name: "diffkit"}, "0.23.0", "yarn global add diffkit@0.23.0", ""},
+		{"cargo installs any version", Package{Source: "cargo", Name: "tidyup", Version: "0.2.0", Origin: "crates.io"}, "0.1.0", "cargo install tidyup@0.1.0", ""},
+		{"a crate from git is not replaced by the registry's", Package{Source: "cargo", Name: "tidyup", Origin: "https://git.example.com/tidyup#0123abcd"}, "0.2.0", "", "tidyup was installed from https://git.example.com/tidyup#0123abcd, not a registry, so kho can't choose a version of it"},
+		{"gem installs a newer version", Package{Source: "gem", Name: "inkpot", Version: "3.1.0"}, "3.10.0", "gem install inkpot -v 3.10.0", ""},
+		{"an older gem would change nothing", Package{Source: "gem", Name: "inkpot", Version: "3.10.0"}, "3.9.0", "", "gem would keep inkpot 3.10.0 beside the older one, and Ruby loads the newest"},
 		{"pipx forces the version", Package{Source: "pipx", Name: "bramble"}, "24.3.0", "pipx install --force bramble==24.3.0", ""},
 		{"uv forces the version", Package{Source: "uv", Name: "ruff"}, "0.15.2", "uv tool install --force ruff==0.15.2", ""},
 		{"go installs the main package", Package{Source: "go", Name: "tidyup", Entry: "example.com/tidyup"}, "v0.24.0", "go install example.com/tidyup@v0.24.0", ""},
@@ -1155,7 +1168,7 @@ func TestMajorModuleFindsAHigherMajor(t *testing.T) {
 // Each row builds its own PATH and home, so the developer's machine does not
 // decide the result.
 func TestDetect(t *testing.T) {
-	everything := []string{"brew", "npm", "composer", "pipx", "uv", "mise"}
+	everything := []string{"brew", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "cargo", "gem", "mise"}
 	tests := []struct {
 		id      string
 		bins    []string
@@ -1164,15 +1177,15 @@ func TestDetect(t *testing.T) {
 		skipped map[string]string
 	}{
 		{"a machine with nothing set up names every provider and why", nil, nil, nil, map[string]string{
-			"brew": "brew not on PATH", "npm": "npm not on PATH", "composer": "composer not on PATH", "pipx": "pipx not on PATH",
+			"brew": "brew not on PATH", "npm": "npm not on PATH", "bun": "bun not on PATH", "pnpm": "pnpm not on PATH", "yarn": "yarn not on PATH", "cargo": "cargo not on PATH", "gem": "gem not on PATH", "composer": "composer not on PATH", "pipx": "pipx not on PATH",
 			"uv": "uv not on PATH", "go": "no Go binary directory", "mise": "mise not on PATH", "skills": "no ~/.agents/skills directory",
 		}},
 		{"a machine with some set up skips the rest", []string{"uv"}, []string{"gobin"}, []string{"uv", "go"}, map[string]string{
-			"brew": "brew not on PATH", "npm": "npm not on PATH", "composer": "composer not on PATH", "pipx": "pipx not on PATH",
+			"brew": "brew not on PATH", "npm": "npm not on PATH", "bun": "bun not on PATH", "pnpm": "pnpm not on PATH", "yarn": "yarn not on PATH", "cargo": "cargo not on PATH", "gem": "gem not on PATH", "composer": "composer not on PATH", "pipx": "pipx not on PATH",
 			"mise": "mise not on PATH", "skills": "no ~/.agents/skills directory",
 		}},
 		{"a machine with everything set up skips nothing", everything, []string{"gobin", ".agents/skills"},
-			[]string{"brew", "npm", "composer", "pipx", "uv", "go", "mise", "skills"}, map[string]string{}},
+			[]string{"brew", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "go", "cargo", "gem", "mise", "skills"}, map[string]string{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {
