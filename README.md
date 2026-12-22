@@ -24,6 +24,7 @@ https://github.com/user-attachments/assets/ddc277ea-5c91-493d-a01d-da8debc8c9b9
 - **Advisory checks** from [OSV](https://osv.dev), Homebrew's own scanner, Fedora's updates and [skills.sh](https://skills.sh), plus [endoflife.date](https://endoflife.date) release lines for mise, with the version that fixes each finding.
 - **Find and install** packages the machine does not have yet.
 - **A look inside a skill before you install it**: its skills.sh audits, a `SKILL.md` that wants a script run right after install, a bundled `node_modules`, and a young repository. `d` in the dialog reads every bundled script for hidden code. These are warning signs, not proof.
+- **A look at the skills you already have**, scripts included and without a network. `e` on the skills list goes through the ones that need it, and you keep, remove or skip each. A kept skill comes back when its files change.
 - **Nothing changes without a yes.** Install, upgrade and remove show the command first, and an install warns when the version came out less than 3 days ago. A project is only ever read.
 
 ## Install
@@ -94,6 +95,7 @@ The source names are `brew`, `cask`, `npm`, `bun`, `pnpm`, `yarn`, `composer`, `
 | `⚑ pinned` | a version file pins it, so kho leaves it alone | edit the pin |
 | `⚑ newer` | pinned, or a mise tool its config file holds back, and a newer version exists | edit the pin |
 | `⚠ 3 vulns` | known advisories affect the installed version | run the `fix:` line under it |
+| `⚠ unsafe` | the skill's own files want a script run right after install, ship `node_modules` or hide code | press `e` on the skills list |
 | `⚠ audit` | the skill failed a skills.sh audit | read the report on its Security tab |
 | `⚠ EOL` | the release line is past its end of life | move to a supported line |
 | `◌ no lock` | a project package no lockfile pins, or a Brewfile one this machine does not have | add it to the lockfile, or install it |

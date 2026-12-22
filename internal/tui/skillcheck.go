@@ -81,23 +81,25 @@ func (m model) skillNoteLines(p provider.Package) []string {
 	notes, waiting := m.skillNotes(p)
 	var lines []string
 	for _, n := range notes {
-		text := printable(n.Text)
-		switch n.Level {
-		case provider.NoteWarn:
-			text = red().Render("⚠ " + text)
-		case provider.NoteCaution:
-			text = yellow().Render("⚠ " + text)
-		case provider.NoteOK:
-			text = green().Render("✓ " + text)
-		default:
-			text = faint().Render(text)
-		}
-		lines = append(lines, text)
+		lines = append(lines, noteText(n))
 	}
 	for _, w := range waiting {
 		lines = append(lines, faint().Render(w))
 	}
 	return lines
+}
+
+func noteText(n provider.SkillNote) string {
+	text := printable(n.Text)
+	switch n.Level {
+	case provider.NoteWarn:
+		return red().Render("⚠ " + text)
+	case provider.NoteCaution:
+		return yellow().Render("⚠ " + text)
+	case provider.NoteOK:
+		return green().Render("✓ " + text)
+	}
+	return faint().Render(text)
 }
 
 func (m model) canScanDeeper(p provider.Package) bool {

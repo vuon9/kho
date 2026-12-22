@@ -96,7 +96,7 @@ func TestRemove(t *testing.T) {
 		{id: "a project package is never changed", args: []string{"remove", "npm/left-trim", "--yes"}, code: ExitError, err: "left-trim comes from package-lock.json, and kho doesn't change project lockfiles"},
 		{id: "a Go binary names the file to delete", args: []string{"remove", "go/tidyup", "--yes"}, code: ExitError, err: "go has no uninstall; tidyup is /home/dev/go/bin/tidyup, so remove that file yourself and it stops being listed"},
 		{id: "a Go binary with no known path still refuses", args: []string{"remove", "go/nopath", "--yes"}, code: ExitError, err: "go has no uninstall; remove the nopath binary yourself and it stops being listed"},
-		{id: "a skill points at the skills CLI", args: []string{"remove", "skills/pathmaker", "--yes"}, code: ExitError, err: "kho doesn't remove skills; run npx skills remove pathmaker, or unlink it from each agent in the TUI"},
+		{id: "a skill points at the skills CLI", args: []string{"remove", "skills/pathmaker", "--yes"}, code: ExitError, err: "a skill is removed only in the TUI, with D on pathmaker, or with npx skills remove"},
 		{id: "--force on brew ignores the dependency check", args: []string{"remove", "brew/anvil", "--force", "--yes"}, code: ExitOK, out: "removed brew/anvil 0.11.2", ran: []string{"brew uninstall --ignore-dependencies anvil"}, log: 1},
 		{id: "--force is not --cask's", args: []string{"remove", "cask/focusbar", "--force"}, code: ExitUsage, err: "--force is for Homebrew formulae; cask has no dependency check to override"},
 		{id: "--force only exists for Homebrew formulae", args: []string{"remove", "npm/@scope/tool", "--force"}, code: ExitUsage, err: "--force is for Homebrew formulae; npm has no dependency check to override"},

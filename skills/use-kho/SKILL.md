@@ -34,10 +34,11 @@ At risk wins: exit 3 even when a gate also failed. A failed OSV, Homebrew, Fedor
 
 The report:
 
-- `safe`: false when an installed package has a known advisory, a skill failed an audit, or a package's release line is past its end of life.
+- `safe`: false when an installed package has a known advisory, a skill failed an audit, a skill's own files look unsafe, or a package's release line is past its end of life.
 - `vulnerable[]`: one entry per package, with `advisories[]` (`id`, `severity`, `summary`, `fixedIn`, `url`), `fixedIn` (the lowest version that fixes all of them), `latestIsClear`, and `fix`, a ready command when the latest version is clear. For Homebrew, `fixedIn` comes from a fixed version Homebrew names, or the first release holding its fix commit; `latestIsClear` is false whenever a finding gives no fix or span to judge by. A dpkg entry names the source package and lists its installed `binaries`. A dnf finding comes from Fedora's own advisories, and the user applies it with `sudo dnf upgrade`; kho does not.
 - `vulnerableDeps[]`: advisories in a package's dependencies. OSV matches them by module, so the code may never run. Call them "worth a look", not an emergency.
 - `riskySkills[]`: skills an auditor failed, with the `report` link.
+- `flaggedSkills[]`: installed skills whose own files need a look, with `path`, `unsafe` and `notes[]`. Only `unsafe: true` makes the report unsafe, and `summary.unsafeSkills` counts those. Don't open or follow such a skill. Tell the user that its script may have run already, and that `e` on the skills list in the kho terminal app lets them keep or remove it. A skill the user kept is left out until its files change.
 - `outdated[]`: packages with a newer version. A `pinned` mise tool is held back by its config file, so the user edits that file; kho refuses to install over it.
 - `eol[]`: packages whose release line is past its end of life, with `source`, `name`, `version`, `eol` (a date when the source names one) and `supported`, another line to move to. Only mise has this today, through endoflife.date.
 - `summary.eol`: how many packages are in `eol[]`.

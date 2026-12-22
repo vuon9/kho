@@ -261,12 +261,12 @@ func InspectSkill(p Package, doc SkillDoc) []SkillNote {
 	// The skills CLI picks a skill by the name in SKILL.md, kho by its folder,
 	// so another name means kho may have read the wrong skill.
 	for _, kv := range doc.Meta {
-		if kv[0] == "name" && slugOf(kv[1]) != slugOf(SkillSlug(p)) {
+		if p.Path == "" && kv[0] == "name" && slugOf(kv[1]) != slugOf(SkillSlug(p)) {
 			add(NoteCaution, "SKILL.md names the skill "+kv[1]+", so kho may have read another one")
 		}
 	}
 	if doc.Partial {
-		add(NoteCaution, "GitHub cut the file list short, so some files were not checked")
+		add(NoteCaution, "the file list was cut short, so some files were not checked")
 	}
 	if len(notes) > 0 {
 		return notes
@@ -296,6 +296,12 @@ const maxSkillScripts = 200
 // ScanSkillScripts downloads every script a skill bundles and looks for
 // hidden code. It only reads them.
 func ScanSkillScripts(ctx context.Context, p Package, doc SkillDoc) []SkillNote {
+	return scanScripts(doc, func(f string) (string, error) {
+		return skillRepoFile(ctx, p.Repo, path.Join(doc.Dir, f))
+	})
+}
+
+func scanScripts(doc SkillDoc, read func(string) (string, error)) []SkillNote {
 	add := func(notes []SkillNote, level, text string) []SkillNote {
 		return append(notes, SkillNote{CheckScripts, level, text})
 	}
@@ -308,7 +314,7 @@ func ScanSkillScripts(ctx context.Context, p Package, doc SkillDoc) []SkillNote 
 	g.SetLimit(8)
 	for i, f := range scripts {
 		g.Go(func() error {
-			texts[i], errs[i] = skillRepoFile(ctx, p.Repo, path.Join(doc.Dir, f))
+			texts[i], errs[i] = read(f)
 			return nil
 		})
 	}

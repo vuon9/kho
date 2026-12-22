@@ -108,7 +108,7 @@ func update(t *testing.T, m model, msg tea.Msg) model {
 			for _, c := range msg {
 				drain(c)
 			}
-		case depsMsg, versionsMsg, docMsg, skillDocDueMsg, skillAuditMsg, repoAgeMsg, scriptScanMsg, brewCheckDueMsg, brewCheckMsg, openedMsg, scanMsg, brewScanMsg, historyMsg, auditMsg, installStartedMsg, outputMsg, installedMsg, linkedMsg, projectMsg, projectLatestMsg, imagesMsg, imageFactMsg, imageFactsDoneMsg, imageScanMsg, imageTagsMsg, imageRemoveMsg, imageUsersMsg, searchMsg, findMsg, pullPlanMsg, miseLifeMsg:
+		case depsMsg, versionsMsg, docMsg, skillDocDueMsg, skillAuditMsg, repoAgeMsg, scriptScanMsg, skillReviewsMsg, brewCheckDueMsg, brewCheckMsg, openedMsg, scanMsg, brewScanMsg, historyMsg, auditMsg, installStartedMsg, outputMsg, installedMsg, linkedMsg, projectMsg, projectLatestMsg, imagesMsg, imageFactMsg, imageFactsDoneMsg, imageScanMsg, imageTagsMsg, imageRemoveMsg, imageUsersMsg, searchMsg, findMsg, pullPlanMsg, miseLifeMsg:
 			tm, cmd = tm.Update(msg)
 			drain(cmd)
 		}
@@ -1296,7 +1296,7 @@ func TestHelp(t *testing.T) {
 		{"k scrolls back up", 40, []tea.Msg{key("?"), key("j"), key("j"), key("j"), key("k")}, 2, "", first, true},
 		{"the wheel scrolls it", 40, []tea.Msg{key("?"), wheel, wheel}, 2, "", first, true},
 		{"it opens at the top again", 40, []tea.Msg{key("?"), key("j"), key("j"), key("?"), key("?")}, 0, first, last, true},
-		{"a tall screen shows every key", 53, []tea.Msg{key("?"), key("j")}, 0, first + "|" + last, "", false},
+		{"a tall screen shows every key", 54, []tea.Msg{key("?"), key("j")}, 0, first + "|" + last, "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {
@@ -1443,7 +1443,7 @@ func TestRemoveAsks(t *testing.T) {
 		{id: "y removes it and says so", pkg: "anvil", keys: []string{"D", "y"}, ran: []string{"brew uninstall anvil"}},
 		{id: "a dependency is named as one", pkg: "cobalt", deps: true, keys: []string{"D"}, title: "🗑 Remove cobalt?", lines: "another installed package needs it"},
 		{id: "a pinned package can still go", pkg: "gust", keys: []string{"D"}, title: "🗑 Remove gust?", lines: "brew uninstall gust"},
-		{id: "a skill says why kho won't", pkg: "pathmaker", keys: []string{"D"}, title: "Can't remove pathmaker", lines: "npx skills remove pathmaker"},
+		{id: "a skill names the agents that lose it", pkg: "pathmaker", keys: []string{"D"}, title: "🗑 Remove pathmaker?", lines: "claude, pi|npx -y skills remove pathmaker -g -y --json"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {

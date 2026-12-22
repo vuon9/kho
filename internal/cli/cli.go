@@ -62,10 +62,13 @@ type Env struct {
 	ReadSkill   func(context.Context, provider.Package) (provider.SkillDoc, error)
 	RepoCreated func(context.Context, string) (time.Time, error)
 	ScanScripts func(context.Context, provider.Package, provider.SkillDoc) []provider.SkillNote
-	History     func(context.Context, string, string) ([]vuln.Advisory, error)
-	BrewScan    func(context.Context) (vuln.BrewResult, error)
-	DnfScan     func(context.Context, []vuln.Query) (map[string][]string, map[string]vuln.Advisory, error)
-	Run         func(*exec.Cmd) (string, error)
+	// ReviewSkills reads installed skills from disk.
+	ReviewSkills func([]provider.Package) map[string]provider.SkillReview
+	Kept         provider.KeptSkills
+	History      func(context.Context, string, string) ([]vuln.Advisory, error)
+	BrewScan     func(context.Context) (vuln.BrewResult, error)
+	DnfScan      func(context.Context, []vuln.Query) (map[string][]string, map[string]vuln.Advisory, error)
+	Run          func(*exec.Cmd) (string, error)
 	// Skipped maps each provider this machine is not set up for to what was looked for.
 	Skipped map[string]string
 	// Major names a higher major module path that serves a version, so a Go
@@ -424,6 +427,7 @@ type Summary struct {
 	Vulnerable         int `json:"vulnerable"`
 	WithVulnerableDeps int `json:"withVulnerableDeps"`
 	RiskySkills        int `json:"riskySkills"`
+	UnsafeSkills       int `json:"unsafeSkills,omitempty"`
 	Outdated           int `json:"outdated"`
 	Pinned             int `json:"pinned"`
 	Images             int `json:"images,omitempty"`
@@ -463,6 +467,7 @@ type Report struct {
 	Vulnerable     []Finding         `json:"vulnerable"`
 	VulnerableDeps []Finding         `json:"vulnerableDeps"`
 	RiskySkills    []RiskySkill      `json:"riskySkills"`
+	FlaggedSkills  []FlaggedSkill    `json:"flaggedSkills,omitempty"`
 	Outdated       []Outdated        `json:"outdated"`
 	EOL            []EndOfLife       `json:"eol,omitempty"`
 	NotCovered     []string          `json:"notCovered"`
@@ -475,6 +480,15 @@ type Report struct {
 	Images []image.Ref `json:"images,omitempty"`
 	// What trivy found inside them, when --images asked for it.
 	VulnerableImages []ImageFinding `json:"vulnerableImages,omitempty"`
+}
+
+// FlaggedSkill is an installed skill whose own files need a look. Only an
+// unsafe one makes the report unsafe.
+type FlaggedSkill struct {
+	Name   string               `json:"name"`
+	Path   string               `json:"path"`
+	Unsafe bool                 `json:"unsafe"`
+	Notes  []provider.SkillNote `json:"notes"`
 }
 
 type ImageFinding struct {
@@ -653,6 +667,23 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string, lifeErrs 
 			r.RiskySkills = append(r.RiskySkills, RiskySkill{p.Name, p.Repo, a.Gen, a.Socket, a.Snyk, vuln.SkillPage(p.Repo, p.Name)})
 		}
 	}
+	if env.ReviewSkills != nil {
+		reviews := env.ReviewSkills(pkgs)
+		for _, p := range pkgs {
+			review := reviews[p.Path]
+			notes := review.Suspicious()
+			if p.Source != "skills" || len(notes) == 0 || env.Kept.Has(p, review) {
+				continue
+			}
+			for i := range notes {
+				notes[i].Text = oneLine(notes[i].Text)
+			}
+			r.FlaggedSkills = append(r.FlaggedSkills, FlaggedSkill{p.Name, p.Path, review.Unsafe(), notes})
+			if review.Unsafe() {
+				r.Summary.UnsafeSkills++
+			}
+		}
+	}
 	brewTotal := 0
 	for _, p := range pkgs {
 		if _, ok := provider.BrewQuery(p); ok {
@@ -692,7 +723,7 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string, lifeErrs 
 	r.NotCovered = coverageText(r.Coverage)
 	r.Summary.Vulnerable, r.Summary.RiskySkills = len(r.Vulnerable), len(r.RiskySkills)
 	r.Summary.EOL = len(r.EOL)
-	r.Safe = len(r.Vulnerable) == 0 && len(r.RiskySkills) == 0 && len(r.EOL) == 0
+	r.Safe = len(r.Vulnerable) == 0 && len(r.RiskySkills) == 0 && r.Summary.UnsafeSkills == 0 && len(r.EOL) == 0
 	r.Complete = len(r.Skipped) == 0 && len(r.Errors) == 0 && coverageComplete(r.Coverage) &&
 		(!brewSeen || env.DB.BrewComplete())
 	return r
@@ -1282,6 +1313,12 @@ func (env Env) printReport(r Report) {
 	for _, s := range r.RiskySkills {
 		fmt.Fprintf(w, "\nskill %s (%s): Gen %s, Socket %s, Snyk %s\n  report: %s\n", s.Name, s.Repo, s.Gen, s.Socket, s.Snyk, s.Report)
 	}
+	for _, s := range r.FlaggedSkills {
+		fmt.Fprintf(w, "\nskill %s needs a look: %s\n", s.Name, s.Path)
+		for _, n := range s.Notes {
+			fmt.Fprintf(w, "  %s\n", n.Text)
+		}
+	}
 	for _, e := range r.EOL {
 		line := fmt.Sprintf("\n%s/%s %s is past its line", e.Source, e.Name, e.Version)
 		if !e.EOL.IsZero() {
@@ -1368,6 +1405,9 @@ func atRiskVerdict(r Report) string {
 	}
 	if r.Summary.RiskySkills > 0 {
 		parts = append(parts, plural(r.Summary.RiskySkills, "risky skill"))
+	}
+	if r.Summary.UnsafeSkills > 0 {
+		parts = append(parts, plural(r.Summary.UnsafeSkills, "unsafe skill"))
 	}
 	if len(parts) == 0 {
 		parts = append(parts, plural(r.Summary.Vulnerable, "vulnerable package"))
