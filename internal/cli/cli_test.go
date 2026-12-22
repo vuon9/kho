@@ -23,6 +23,7 @@ import (
 	"github.com/vuon9/kho/internal/image"
 	"github.com/vuon9/kho/internal/project"
 	"github.com/vuon9/kho/internal/provider"
+	"github.com/vuon9/kho/internal/trivy"
 	"github.com/vuon9/kho/internal/vuln"
 )
 
@@ -678,6 +679,84 @@ func projectImagesKho(t *testing.T, scan project.Scan, refs []image.Ref, args ..
 	r.code = Main(env, args)
 	r.out, r.err = out.String(), errOut.String()
 	return r
+}
+
+func TestCheckImagesInside(t *testing.T) {
+	app := image.Ref{Image: "node:22", Registry: "docker.io", Repo: "node", Tag: "22", File: "Dockerfile", Line: 1, State: image.Fresh}
+	again := app
+	again.File, again.Line = "compose.yml", 4
+	built := image.Ref{Image: "app:dev", File: "compose.yml", Line: 9, State: image.Local}
+	open := image.Ref{Image: "${BASE}", Raw: "${BASE}", Via: "BASE", File: "Dockerfile", Line: 5, Unresolved: true}
+	fixable := trivy.Vuln{ID: "CVE-2099-1", Severity: "HIGH", Package: "libanvil", Installed: "1.0", Fixed: "1.1"}
+	unfixed := trivy.Vuln{ID: "CVE-2099-2", Severity: "LOW", Package: "libwidget", Installed: "2.0"}
+	tests := []struct {
+		id       string
+		refs     []image.Ref
+		vulns    []trivy.Vuln
+		err      error
+		args     []string
+		scans    int
+		code     int
+		fixable  int
+		complete bool
+	}{
+		{"nothing is scanned unless asked", []image.Ref{app}, []trivy.Vuln{fixable}, nil, nil, 0, ExitOK, 0, true},
+		{"a fixable CVE is at risk, and an image named twice is scanned once", []image.Ref{app, again}, []trivy.Vuln{fixable, unfixed}, nil, []string{"--images"}, 1, ExitAtRisk, 1, true},
+		{"a CVE with no fix is only listed", []image.Ref{app}, []trivy.Vuln{unfixed}, nil, []string{"--images"}, 1, ExitOK, 0, true},
+		{"a failed scan is incomplete", []image.Ref{app}, nil, errors.New("no route"), []string{"--images", "--require-complete"}, 1, ExitIncomplete, 0, false},
+		{"an image with no registry copy or no name yet is incomplete", []image.Ref{built, open}, nil, nil, []string{"--images", "--require-complete"}, 0, ExitIncomplete, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			scans := 0
+			env := Env{
+				DB: vuln.NewDB(), Log: history.Open(""), Out: &out, Err: &errOut,
+				Now: func() time.Time { return clock },
+				FindProject: func(context.Context, string) (project.Scan, error) {
+					return project.Scan{Root: "/work/app", Projects: []project.Project{{Lockfiles: []project.Lockfile{{Path: "go.mod", Manager: "go"}}}}}, nil
+				},
+				Latest:     func(_ context.Context, pkgs []provider.Package) []provider.Package { return pkgs },
+				FindImages: func(context.Context, string) (image.Scan, error) { return image.Scan{Refs: tt.refs}, nil },
+				ScanImage: func(context.Context, string) ([]trivy.Vuln, error) {
+					scans++
+					return tt.vulns, tt.err
+				},
+			}
+			code := Main(env, append([]string{"check", "--project", "--json"}, tt.args...))
+			var r Report
+			if err := json.Unmarshal(out.Bytes(), &r); err != nil {
+				t.Fatal(err)
+			}
+			if code != tt.code || scans != tt.scans || r.Summary.ImagesVulnerable != tt.fixable || r.Complete != tt.complete {
+				t.Fatalf("exit %d after %d scans, stderr %s\nreport %+v", code, scans, errOut.String(), r)
+			}
+			if len(tt.args) > 0 && len(tt.vulns) > 0 {
+				if f := r.VulnerableImages[0]; f.Image != "node:22" || len(f.Files) != len(tt.refs) || len(f.Advisories) != len(tt.vulns) {
+					t.Errorf("finding %+v", f)
+				}
+			}
+		})
+	}
+}
+
+func TestCheckImagesRefuses(t *testing.T) {
+	tests := []struct {
+		id, want string
+		args     []string
+		code     int
+	}{
+		{"the machine has no project to name images", "--project", []string{"check", "--images"}, ExitUsage},
+		{"trivy is not installed", "trivy", []string{"check", "--project", "--images"}, ExitError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			var errOut bytes.Buffer
+			if code := Main(Env{Err: &errOut}, tt.args); code != tt.code || !strings.Contains(errOut.String(), tt.want) {
+				t.Errorf("exit %d, stderr %q", code, errOut.String())
+			}
+		})
+	}
 }
 
 func TestCheckProjectImages(t *testing.T) {

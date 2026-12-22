@@ -15,6 +15,7 @@ import (
 	"github.com/vuon9/kho/internal/project"
 	"github.com/vuon9/kho/internal/provider"
 	"github.com/vuon9/kho/internal/registry"
+	"github.com/vuon9/kho/internal/trivy"
 	"github.com/vuon9/kho/internal/tui"
 	"github.com/vuon9/kho/internal/vuln"
 )
@@ -58,6 +59,10 @@ func main() {
 		return
 	}
 	ready, skipped := provider.Detect()
+	var scanImage func(context.Context, string) ([]trivy.Vuln, error)
+	if trivy.Available() {
+		scanImage = trivy.Scan
+	}
 	code := cli.Main(cli.Env{
 		Version:     appVersion(),
 		Providers:   ready,
@@ -84,6 +89,7 @@ func main() {
 		MiseLife:      registries.LifeForVersion,
 		RefreshImages: registries.RefreshCache,
 		SearchHub:     registries.SearchHub,
+		ScanImage:     scanImage,
 		// An install's own output goes to stderr, so stdout stays JSON.
 		Run: cli.RunCommand(os.Stderr),
 	}, os.Args[1:])

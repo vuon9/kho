@@ -37,7 +37,7 @@ or `go install github.com/vuon9/kho@latest` (Go 1.27 or later).
 kho runs on macOS and Linux and skips any tool it can't find. Optional extras:
 
 - **docker**, to list, pull and remove images.
-- **[trivy](https://trivy.dev)**, to list the CVEs inside an image when you open its Security tab.
+- **[trivy](https://trivy.dev)**, to list the CVEs inside an image when you open its Security tab or pass `--images`.
 - **A GitHub token** (`GITHUB_TOKEN`, `GH_TOKEN`, or a signed-in `gh`). Without one, GitHub allows 60 requests an hour, which a long skills list or a few Go or Python searches can use up.
 
 <details>
@@ -70,7 +70,8 @@ The CLI does the same from a script. JSON goes to stdout, everything else to std
 | Command | Does |
 |---|---|
 | `kho check [--json] [--refresh] [--require-complete[=uv,npm]] [--require uv,npm]` | the machine's packages and their advisories |
-| `kho check --project [folder] [--prod-only] [--json] [--refresh] [--require-images]` | the same for a folder's lockfiles and images |
+| `kho check --project [folder] [--prod-only] [--json] [--refresh] [--images] [--require-images]` | the same for a folder's lockfiles and images; `--images` has trivy list the CVEs inside them |
+| `kho upgrade [--safe] [--yes] [--json]` | every outdated package on the machine, or only those that stay on the same major version; it prints the commands, and `--yes` runs them |
 | `kho search <query...> [--source brew,npm] [--limit N] [--json]` | find packages this machine does not have; `--source docker` finds images on Docker Hub |
 | `kho show <source>/<name> [--json]` | one package, with every advisory |
 | `kho install <source>/<name>@<version\|latest> [--yes] [--json]` | install, upgrade or downgrade one package |
@@ -190,7 +191,7 @@ To check versions and advisories, kho asks the services below about the packages
 | Docker Hub API (`hub.docker.com`) | tag names, digests and push dates of an image's release line; the words you search for on the docker panel or with `--source docker`, and the tags of a result you open | kho |
 | Docker registries (`mirror.gcr.io`, then `public.ecr.aws`, then `registry-1.docker.io`, or the registry a reference names) | which image a reference points to: its manifest and config, never a layer; and before a pull, whether a mirror has the tag, so docker pulls it from there instead of Docker Hub | kho, and `docker pull` |
 | endoflife.date | the product and release line of an image, and the product and cycle of a mise tool | kho |
-| trivy's sources | the image it scans, and its own vulnerability database | trivy, when you open an image's Security tab |
+| trivy's sources | the image it scans, and its own vulnerability database | trivy, when you open an image's Security tab or pass `--images` |
 
 Homebrew answers version questions from its local copy of its package list. dnf reads Fedora's advisories from the repositories the machine already uses.
 

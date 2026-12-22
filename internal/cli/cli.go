@@ -26,6 +26,7 @@ import (
 	"github.com/vuon9/kho/internal/project"
 	"github.com/vuon9/kho/internal/provider"
 	"github.com/vuon9/kho/internal/registry"
+	"github.com/vuon9/kho/internal/trivy"
 	"github.com/vuon9/kho/internal/vuln"
 )
 
@@ -71,6 +72,8 @@ type Env struct {
 	InspectImages func(context.Context, []image.Ref, []image.LocalImage, bool) []image.Ref
 	RefreshImages func()
 	SearchHub     func(context.Context, string, int) ([]registry.HubRepo, error)
+	// ScanImage lists the CVEs inside an image. It is nil without trivy.
+	ScanImage func(context.Context, string) ([]trivy.Vuln, error)
 	// MiseLife asks endoflife.date about a mise tool's product and version.
 	MiseLife func(context.Context, string, string, bool) (image.Life, error)
 }
@@ -82,10 +85,17 @@ usage:
   kho <folder>                         open the TUI on a folder, to read its project
   kho check [--json] [--refresh] [--require-complete[=uv,npm]] [--require uv,npm]
                                        am I safe? inventory plus known advisories
-  kho check --project [folder] [--prod-only] [--json] [--refresh] [--require-images]
+  kho check --project [folder] [--prod-only] [--json] [--refresh]
+            [--images] [--require-images]
                                        is this project safe? reads its lockfiles
                                        and its images, not the machine;
-                                       --prod-only leaves out dev dependencies
+                                       --prod-only leaves out dev dependencies;
+                                       --images has trivy look inside each image
+  kho upgrade [--safe] [--yes] [--json]
+                                       upgrade every outdated package on the
+                                       machine; --safe stays on the same major
+                                       version; without --yes it only says what
+                                       it would run
   kho search <query...> [--source brew,npm] [--limit N] [--json]
                                        find packages this machine does not have;
                                        --source narrows it, --limit caps each
@@ -127,6 +137,8 @@ func Main(env Env, args []string) int {
 		return env.search(args)
 	case "install":
 		return env.install(args)
+	case "upgrade":
+		return env.upgrade(args)
 	case "remove":
 		return env.remove(args)
 	case "history":
@@ -143,7 +155,7 @@ func Main(env Env, args []string) int {
 
 // A folder with the same name as a command never shadows it.
 func IsCommand(name string) bool {
-	return slices.Contains([]string{"version", "check", "show", "search", "install", "remove", "history", "list", "help"}, name) || strings.HasPrefix(name, "-")
+	return slices.Contains([]string{"version", "check", "show", "search", "install", "upgrade", "remove", "history", "list", "help"}, name) || strings.HasPrefix(name, "-")
 }
 
 func (env Env) flags(name string) *flag.FlagSet {
@@ -411,6 +423,7 @@ type Summary struct {
 	ImagesStale        int `json:"imagesStale,omitempty"`
 	ImagesEOL          int `json:"imagesEol,omitempty"`
 	ImagesGone         int `json:"imagesGone,omitempty"`
+	ImagesVulnerable   int `json:"imagesVulnerable,omitempty"`
 	EOL                int `json:"eol,omitempty"`
 }
 
@@ -453,6 +466,15 @@ type Report struct {
 	Project        *ProjectReport    `json:"project,omitempty"`
 	// kho reads image references and registry metadata, never their contents.
 	Images []image.Ref `json:"images,omitempty"`
+	// What trivy found inside them, when --images asked for it.
+	VulnerableImages []ImageFinding `json:"vulnerableImages,omitempty"`
+}
+
+type ImageFinding struct {
+	Image      string       `json:"image"`
+	Files      []string     `json:"files"`
+	Fixable    int          `json:"fixable"`
+	Advisories []trivy.Vuln `json:"advisories"`
 }
 
 type EndOfLife struct {
@@ -869,9 +891,18 @@ func (env Env) check(args []string) int {
 	fs.Var(requireComplete, "require-complete", "fail when a manager or source could not be read; add =uv,npm for named sources")
 	require := fs.String("require", "", "comma separated sources that must be readable, like uv,npm")
 	requireImages := fs.Bool("require-images", false, "with --project, also fail on a stale image, and on an image kho could not read")
+	scanImages := fs.Bool("images", false, "with --project, have trivy list the CVEs inside each image; the first run downloads its database")
 	rest, err := parse(fs, args)
 	if err != nil {
 		return ExitUsage
+	}
+	if *scanImages && !*inProject {
+		fmt.Fprintln(env.Err, "--images needs --project, because it scans the images a project names")
+		return ExitUsage
+	}
+	if *scanImages && env.ScanImage == nil {
+		fmt.Fprintln(env.Err, "--images needs trivy, and it is not on PATH")
+		return ExitError
 	}
 	completeOn, completeAll, completeSources, ok := parseRequireComplete(requireComplete.value)
 	if !ok || (requireComplete.set && requireComplete.value == "") {
@@ -887,7 +918,7 @@ func (env Env) check(args []string) int {
 			fmt.Fprintln(env.Err, "--require-complete takes a source list only for a machine check")
 			return ExitUsage
 		}
-		return env.checkProject(rest, *refresh, *prodOnly, *asJSON, completeOn, *requireImages)
+		return env.checkProject(rest, *refresh, *prodOnly, *asJSON, completeOn, *requireImages, *scanImages)
 	}
 	required, unknown := splitSources(*require)
 	if len(unknown) > 0 {
@@ -1001,10 +1032,53 @@ func imageRisk(refs []image.Ref, staleCounts bool) (atRisk, incomplete bool) {
 	return atRisk, incomplete
 }
 
+// An image named twice is scanned once. One built here has no registry copy, and
+// one chosen at build time has no name yet, so neither can be scanned.
+func (env Env) scanImages(ctx context.Context, refs []image.Ref, errs map[string]string, quiet bool) (found []ImageFinding, unscanned []string) {
+	files := map[string][]string{}
+	var names []string
+	for _, r := range refs {
+		at := r.File + ":" + itoa(r.Line)
+		switch {
+		case r.Unresolved:
+			unscanned = append(unscanned, r.Image+" ("+at+", chosen at build time)")
+		case r.State == image.Local:
+			unscanned = append(unscanned, r.Image+" ("+at+", built on this machine)")
+		case r.State == image.None, r.State == image.Gone:
+		default:
+			if files[r.Image] == nil {
+				names = append(names, r.Image)
+			}
+			files[r.Image] = append(files[r.Image], at)
+		}
+	}
+	for i, name := range names {
+		if !quiet {
+			fmt.Fprintf(env.Err, "scanning image %d of %d with trivy: %s\n", i+1, len(names), name)
+		}
+		vulns, err := env.ScanImage(ctx, name)
+		if err != nil {
+			errs["trivy "+name] = err.Error()
+			continue
+		}
+		if len(vulns) == 0 {
+			continue
+		}
+		f := ImageFinding{Image: name, Files: files[name], Advisories: vulns}
+		for _, v := range vulns {
+			if v.Fixed != "" {
+				f.Fixable++
+			}
+		}
+		found = append(found, f)
+	}
+	return found, unscanned
+}
+
 // A lockfile that could not be read, a manifest with no lockfile, or a scan
 // that stopped early leaves the report incomplete, so a clean verdict never
 // covers what wasn't read.
-func (env Env) checkProject(args []string, refresh, prodOnly, asJSON, requireComplete, requireImages bool) int {
+func (env Env) checkProject(args []string, refresh, prodOnly, asJSON, requireComplete, requireImages, scanImages bool) int {
 	dir := "."
 	if len(args) > 0 {
 		dir = args[0]
@@ -1053,8 +1127,20 @@ func (env Env) checkProject(args []string, refresh, prodOnly, asJSON, requireCom
 	for k, v := range imageErrs {
 		errs[k] = v
 	}
+	var inside []ImageFinding
+	if scanImages {
+		var unscanned []string
+		inside, unscanned = env.scanImages(ctx, refs, errs, asJSON)
+		unread = append(unread, unscanned...)
+	}
 	r := env.report(pkgs, errs, lifeErrs)
-	r.Images = refs
+	r.Images, r.VulnerableImages = refs, inside
+	for _, f := range inside {
+		if f.Fixable > 0 {
+			r.Summary.ImagesVulnerable++
+			r.Safe = false
+		}
+	}
 	r.Summary.Images = len(refs)
 	for _, ref := range refs {
 		switch ref.State {
@@ -1222,6 +1308,21 @@ func (env Env) printReport(r Report) {
 			}
 		}
 	}
+	for _, f := range r.VulnerableImages {
+		fmt.Fprintf(w, "\n%s (%s): %s, %d with a fix\n", f.Image, strings.Join(f.Files, ", "), plural(len(f.Advisories), "advisory"), f.Fixable)
+		shown := 0
+		for _, v := range f.Advisories {
+			if v.Fixed == "" {
+				continue
+			}
+			if shown == imageAdvisoriesShown {
+				fmt.Fprintf(w, "  and %d more with a fix; --json lists every one\n", f.Fixable-shown)
+				break
+			}
+			shown++
+			fmt.Fprintf(w, "  %-8s %s  %s %s (fixed in %s)\n", v.Severity, v.ID, v.Package, v.Installed, v.Fixed)
+		}
+	}
 	if len(r.NotCovered) > 0 {
 		fmt.Fprintf(w, "\nnot covered: %s\n", strings.Join(r.NotCovered, ", "))
 	}
@@ -1238,6 +1339,9 @@ func (env Env) printReport(r Report) {
 	}
 }
 
+// An old base image can carry hundreds.
+const imageAdvisoriesShown = 10
+
 func atRiskVerdict(r Report) string {
 	var parts []string
 	if r.Summary.EOL > 0 {
@@ -1248,6 +1352,9 @@ func atRiskVerdict(r Report) string {
 	}
 	if r.Summary.ImagesGone > 0 {
 		parts = append(parts, plural(r.Summary.ImagesGone, "image tag")+" gone")
+	}
+	if r.Summary.ImagesVulnerable > 0 {
+		parts = append(parts, plural(r.Summary.ImagesVulnerable, "vulnerable image"))
 	}
 	if r.Summary.Vulnerable > 0 {
 		parts = append(parts, plural(r.Summary.Vulnerable, "vulnerable package"))
@@ -1312,6 +1419,9 @@ func itoa(n int) string { return strconv.Itoa(n) }
 func plural(n int, thing string) string {
 	if n == 1 {
 		return "1 " + thing
+	}
+	if stem, ok := strings.CutSuffix(thing, "y"); ok {
+		thing = stem + "ie"
 	}
 	return fmt.Sprintf("%d %ss", n, thing)
 }
@@ -1920,14 +2030,7 @@ func (env Env) install(args []string) int {
 		}
 	}
 	if *yes {
-		start := env.Now()
-		out, err := env.Run(cmd)
-		res.Ran = true
-		e := history.Entry{At: start, Kind: history.Change, Command: cmd.Args, Took: env.Now().Sub(start), Output: out}
-		if err != nil {
-			res.Error, e.Err = err.Error(), err.Error()
-		}
-		env.Log.Add(e)
+		env.runInstall(cmd, &res)
 	}
 	if *asJSON {
 		env.printJSON(res)
@@ -1941,6 +2044,17 @@ func (env Env) install(args []string) int {
 		return ExitError
 	}
 	return ExitOK
+}
+
+func (env Env) runInstall(cmd *exec.Cmd, res *InstallResult) {
+	start := env.Now()
+	out, err := env.Run(cmd)
+	res.Ran = true
+	e := history.Entry{At: start, Kind: history.Change, Command: cmd.Args, Took: env.Now().Sub(start), Output: out}
+	if err != nil {
+		res.Error, e.Err = err.Error(), err.Error()
+	}
+	env.Log.Add(e)
 }
 
 // The version is resolved and checked before the command is printed, as for
