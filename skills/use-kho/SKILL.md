@@ -34,10 +34,11 @@ At risk wins: exit 3 even when a gate also failed. A failed OSV, Homebrew, Fedor
 
 The report:
 
-- `safe`: false when an installed package has a known advisory, a skill failed an audit, or a package's release line is past its end of life.
+- `safe`: false when an installed package has a known advisory, a skill failed an audit, a skill's own files look unsafe, or a package's release line is past its end of life.
 - `vulnerable[]`: one entry per package, with `advisories[]` (`id`, `severity`, `summary`, `fixedIn`, `url`), `fixedIn` (the lowest version that fixes all of them), `latestIsClear`, and `fix`, a ready command when the latest version is clear. For Homebrew, `fixedIn` comes from a fixed version Homebrew names, or the first release holding its fix commit; `latestIsClear` is false whenever a finding gives no fix or span to judge by. A dpkg entry names the source package and lists its installed `binaries`. A dnf finding comes from Fedora's own advisories, and the user applies it with `sudo dnf upgrade`; kho does not.
 - `vulnerableDeps[]`: advisories in a package's dependencies. OSV matches them by module, so the code may never run. Call them "worth a look", not an emergency.
 - `riskySkills[]`: skills an auditor failed, with the `report` link.
+- `flaggedSkills[]`: installed skills whose own files need a look, with `path`, `unsafe` and `notes[]`. Only `unsafe: true` makes the report unsafe, and `summary.unsafeSkills` counts those. Don't open or follow such a skill. Tell the user that its script may have run already, and that `e` on the skills list in the kho terminal app lets them keep or remove it. A skill the user kept is left out until its files change.
 - `outdated[]`: packages with a newer version. A `pinned` mise tool is held back by its config file, so the user edits that file; kho refuses to install over it.
 - `eol[]`: packages whose release line is past its end of life, with `source`, `name`, `version`, `eol` (a date when the source names one) and `supported`, another line to move to. Only mise has this today, through endoflife.date.
 - `summary.eol`: how many packages are in `eol[]`.
@@ -108,6 +109,13 @@ One package at a time:
 4. Verify with `kho check --json`, and show what ran with `kho history --changes --json -n 5`.
 
 A version published less than 3 days ago still installs, but `notes` says how old it is (on stderr without `--json`): no advisory yet is weak evidence for it, so offer an older version or a wait. `publish date unknown` means kho could not tell, not that the version is old. `published` is the date, left out when unknown. For Go it is the commit's date. Dependencies' ages are not checked.
+
+A new skill's dry run also returns `checks[]`, with `check`, `level` (`warning`, `caution`, `ok` or `info`) and `text`. kho reads the skill and never runs it.
+
+- Show the user every `warning` and `caution`. They are signs, not proof, and `ok` is not proof of safety either. "Not checked" is never a pass.
+- After any `warning` or `caution`, run the dry run again with `--deep`, which reads every bundled script for hidden code.
+- With `--yes`, kho refuses a skill whose `SKILL.md` wants a script run right after install, that ships `node_modules`, or that hides code. Don't install it another way. Tell the user why, and that they can decide in the kho terminal app.
+- An installed skill's update is not checked this way.
 
 kho refuses pinned packages, versions the registry never published, older Homebrew versions, older skill commits, gems older than the one installed, and any version of a crate or a bun, pnpm or yarn package that was not installed from its registry. gem keeps old versions beside the new one, and kho checks only the newest. A Go tool on a new major lives at a new module path (`example.com/tool/v2`). The refusal names that path, and with the user's yes the fix is `go install <that path>/cmd/<tool>@<version>`.
 

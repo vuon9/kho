@@ -45,7 +45,7 @@ func (m model) statusRank(p provider.Package) int {
 	switch {
 	case len(m.vulns[pkgKey(p)]) > 0:
 		return 0
-	case m.riskyAudit(p):
+	case m.riskySkill(p):
 		return 1
 	case p.Lifecycle != nil && p.Lifecycle.Ended:
 		return 2

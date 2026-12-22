@@ -34,7 +34,7 @@ func TestRemoveCmd(t *testing.T) {
 		{"a name with a space and a semicolon is one argument", Package{Source: "npm", Name: "evil name; rm"}, false, []string{"npm", "uninstall", "-g", "evil name; rm"}, ""},
 		{"go has no uninstall, and names the file", Package{Source: "go", Name: "tidyup", Path: "/home/dev/go/bin/tidyup"}, false, nil, "go has no uninstall; tidyup is /home/dev/go/bin/tidyup, so remove that file yourself and it stops being listed"},
 		{"go without a path still refuses", Package{Source: "go", Name: "tidyup"}, false, nil, "go has no uninstall; remove the tidyup binary yourself and it stops being listed"},
-		{"skills are never deleted by kho", Package{Source: "skills", Name: "pathmaker"}, false, nil, "kho doesn't remove skills; run npx skills remove pathmaker, or unlink it from each agent in the TUI"},
+		{"skills are not removed from the CLI", Package{Source: "skills", Name: "pathmaker"}, false, nil, "a skill is removed only in the TUI, with D on pathmaker, or with npx skills remove"},
 		{"an unknown source is refused", Package{Source: "frob", Name: "widget"}, false, nil, "kho can't remove frob packages yet"},
 	}
 	for _, tt := range tests {

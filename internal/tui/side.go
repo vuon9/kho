@@ -254,7 +254,7 @@ func (m model) topLines(inner int) []line {
 		return m.versionLines(p, inner)
 	case tabSecurity:
 		if p.Source == "skills" {
-			return m.auditLines(p)
+			return append(m.installedSkillLines(p), m.auditLines(p)...)
 		}
 		return m.securityLines(p, inner)
 	case tabSkill:

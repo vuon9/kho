@@ -41,6 +41,8 @@ func Run(log *history.Log, version, dir string, ask image.Asker) error {
 	if dir != "" {
 		m.projBusy = projReading
 	}
+	m.keptPath = provider.KeptSkillsPath()
+	m.kept = provider.LoadKeptSkills(m.keptPath)
 	m.themePath = filepath.Join(filepath.Dir(history.Path()), "theme")
 	if name, err := os.ReadFile(m.themePath); err == nil {
 		if t, ok := themeNamed(strings.TrimSpace(string(name))); ok {
@@ -73,7 +75,8 @@ func serve(m tea.Model, sigs <-chan os.Signal, stderr io.Writer, opts ...tea.Pro
 		for s := range sigs {
 			if s == syscall.SIGHUP {
 				hung.Store(true)
-				p.Quit()
+				// p.Quit does nothing before Run has started, which would lose the hangup.
+				p.Send(tea.Quit())
 			}
 		}
 	}()
@@ -145,6 +148,24 @@ type docMsg struct {
 	key string
 	doc provider.SkillDoc
 	err error
+}
+
+type skillAuditMsg struct {
+	key   string
+	asked map[string][]string
+	got   map[string]vuln.SkillAudit
+	err   error
+}
+
+type repoAgeMsg struct {
+	repo    string
+	created time.Time
+	err     error
+}
+
+type scriptScanMsg struct {
+	key   string
+	notes []provider.SkillNote
 }
 
 type skillDocDueMsg struct {
@@ -222,6 +243,9 @@ type model struct {
 	deps         map[string]*lazy[[]provider.Dep]
 	versions     map[string]*lazy[[]provider.Release]
 	docs         map[string]*lazy[provider.SkillDoc]
+	skillAudits  map[string]*lazy[map[string]vuln.SkillAudit]
+	repoAges     map[string]*lazy[time.Time]
+	scriptScans  map[string]*lazy[[]provider.SkillNote]
 	brewChecks   map[string]*lazy[brewCheck]
 	brewCheckFor string
 	brewCheckGen int
@@ -304,6 +328,12 @@ type model struct {
 	inst      *installing
 	depCursor int
 	depPop    *depPopup
+	walk      *skillWalk
+	reviews   map[string]provider.SkillReview
+	reviewing bool
+	reviewGen int
+	kept      provider.KeptSkills
+	keptPath  string
 	allAgents bool
 	sel       *textSel
 	railW     int
@@ -356,10 +386,13 @@ var (
 	scanFormula  = provider.ScanBrewFormula
 	fetchHistory = vuln.History
 	fetchAudits  = vuln.SkillAudits
+	repoCreated  = provider.RepoCreated
+	scanScripts  = provider.ScanSkillScripts
+	reviewSkills = provider.ReviewSkills
 )
 
 func newModel(ps []provider.Provider, dbPath string) model {
-	m := model{providers: ps, focus: focusTable, sortCol: colSource, dbPath: dbPath, db: vuln.Load(dbPath), md: newMDCache(), ticking: true, log: history.Open(""), version: "dev",
+	m := model{providers: ps, kept: provider.KeptSkills{}, focus: focusTable, sortCol: colSource, dbPath: dbPath, db: vuln.Load(dbPath), md: newMDCache(), ticking: true, log: history.Open(""), version: "dev",
 		filters: map[string]string{}, statuses: map[string]int{}, imgStatuses: map[string]int{},
 		imgTags: map[string][]image.Tag{}, imgVulns: map[string][]trivy.Vuln{},
 		imgScanning: map[string]bool{}, imgScanErr: map[string]string{}, imgTagBusy: map[string]bool{},
@@ -392,6 +425,9 @@ func (m *model) reset() {
 	m.deps = map[string]*lazy[[]provider.Dep]{}
 	m.versions = map[string]*lazy[[]provider.Release]{}
 	m.docs = map[string]*lazy[provider.SkillDoc]{}
+	m.skillAudits = map[string]*lazy[map[string]vuln.SkillAudit]{}
+	m.repoAges = map[string]*lazy[time.Time]{}
+	m.scriptScans = map[string]*lazy[[]provider.SkillNote]{}
 	m.brewChecks = map[string]*lazy[brewCheck]{}
 	m.advising = map[string]bool{}
 	m.picked = false
@@ -437,9 +473,10 @@ func (m model) scan() tea.Cmd {
 }
 
 func (m model) working() bool {
-	return len(m.busy) > 0 || m.scanning > 0 || m.projBusy != "" || m.inst.running() || m.searchWorking() ||
+	return len(m.busy) > 0 || m.scanning > 0 || m.reviewing || m.projBusy != "" || m.inst.running() || m.searchWorking() ||
 		m.imgBusy || m.anyOf(m.imgTagBusy) || m.anyOf(m.imgScanning) || m.anyOf(m.imgUsersBusy) || m.anyOf(m.advising) ||
-		loading(m.deps) || loading(m.versions) || loading(m.docs)
+		loading(m.deps) || loading(m.versions) || loading(m.docs) ||
+		loading(m.skillAudits) || loading(m.repoAges) || loading(m.scriptScans)
 }
 
 func loading[T any](set map[string]*lazy[T]) bool {
@@ -550,7 +587,14 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			pkgs, err := p.Latest(context.Background(), pkgs)
 			return checkedMsg{p.Name(), pkgs, err}
 		}, m.secure(msg.pkgs, false), m.miseLifeCmd(msg.pkgs, false))
+		if msg.name == "skills" {
+			cmds = append(cmds, m.reviewSkills(msg.pkgs))
+		}
 		m.reindex()
+	case skillReviewsMsg:
+		if msg.gen == m.reviewGen {
+			m.reviews, m.reviewing = msg.reviews, false
+		}
 	case checkedMsg:
 		lives := map[string]*provider.Lifecycle{}
 		for _, p := range m.pkgs[msg.name] {
@@ -659,6 +703,18 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.gotFind(msg)
 	case docMsg:
 		m.docs[msg.key] = &lazy[provider.SkillDoc]{msg.doc, msg.err, true}
+		m.refreshSkillConfirm()
+	case skillAuditMsg:
+		m.skillAudits[msg.key] = &lazy[map[string]vuln.SkillAudit]{msg.got, msg.err, true}
+		m.db.MergeAudits(msg.asked, msg.got, msg.err, now())
+		m.save()
+		m.refreshSkillConfirm()
+	case repoAgeMsg:
+		m.repoAges[msg.repo] = &lazy[time.Time]{msg.created, msg.err, true}
+		m.refreshSkillConfirm()
+	case scriptScanMsg:
+		m.scriptScans[msg.key] = &lazy[[]provider.SkillNote]{msg.notes, nil, true}
+		m.refreshSkillConfirm()
 	case brewCheckDueMsg:
 		p, ok := m.current()
 		if !ok || !m.inResults() || !m.isCandidate(p) || p.Source != "brew" ||
@@ -677,11 +733,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.docs[msg.key] != nil {
 			break
 		}
-		m.docs[msg.key] = &lazy[provider.SkillDoc]{}
-		cmds = append(cmds, func() tea.Msg {
-			doc, err := provider.ReadRemoteSkill(context.Background(), p)
-			return docMsg{msg.key, doc, err}
-		})
+		cmds = append(cmds, m.checkSkill(p))
 	case miseLifeMsg:
 		if msg.gen != m.miseLifeGen {
 			break
@@ -774,6 +826,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err == nil && !msg.removed {
 			m.gotInstalled(msg)
+		}
+		if msg.err == nil && msg.removed && msg.provider == "skills" && m.walk != nil && m.walk.current().Name == msg.name {
+			m.walk.removed++
+			m.nextInWalk()
 		}
 		if msg.err == nil && msg.pulled {
 			m.pulledImg = image.Parse(msg.name).Canonical()
@@ -961,7 +1017,7 @@ func (m *model) reindex() {
 
 func (m model) audit(p provider.Package) (vuln.SkillAudit, bool) {
 	a, ok := m.db.Audits[vuln.AuditKey(p.Repo, p.Name)]
-	return a, ok
+	return a, ok && a.Worst() != ""
 }
 
 func (m *model) load() tea.Cmd {
@@ -1083,7 +1139,14 @@ func (m *model) press(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return c.run, false
 		case "n", "esc", "q":
 			m.confirm = nil
+		case "d":
+			if c.skill != nil && m.canScanDeeper(*c.skill) {
+				return m.scanDeeper(*c.skill), false
+			}
 		}
+		return nil, false
+	case popWalk:
+		m.pressWalk(key)
 		return nil, false
 	}
 	if m.filtering {
@@ -1160,6 +1223,10 @@ func (m *model) press(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return m.removeImage(), false
 		}
 		m.askRemove()
+	case "e":
+		if m.onSkills() {
+			m.startWalk()
+		}
 	case "p":
 		m.prodOnly = !m.prodOnly
 		m.cursor, m.offset = 0, 0
@@ -1250,6 +1317,7 @@ const (
 	popInstall
 	popDep
 	popConfirm
+	popWalk
 )
 
 // popup names the dialog on top. It takes every key, click and turn of the
@@ -1265,6 +1333,8 @@ func (m model) popup() int {
 		return popDep
 	case m.confirm != nil:
 		return popConfirm
+	case m.walk != nil:
+		return popWalk
 	}
 	return popNone
 }
@@ -1485,6 +1555,9 @@ func (m *model) clamp() {
 	if deps := m.depList(); deps != nil {
 		m.depCursor = max(min(m.depCursor, len(deps)-1), 0)
 		m.bodyOffset = scroll(m.bodyOffset, m.depCursor, l.bottomRows)
+	}
+	if m.walk != nil {
+		m.walk.top = max(min(m.walk.top, len(m.walkView())-popupText(m.depRect()).h), 0)
 	}
 	if m.depPop != nil {
 		m.depPop.top = max(min(m.depPop.top, len(m.depPopView())-popupText(m.depRect()).h), 0)

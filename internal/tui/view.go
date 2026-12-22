@@ -64,6 +64,13 @@ func (m model) View() tea.View {
 			lines = append(lines, text)
 		}
 		screen = overlay(screen, popupRows(m.depPopTitle(), lines, r), r.x, r.y, r.w)
+	case popWalk:
+		r := m.depRect()
+		var lines []string
+		for _, l := range m.walkView()[m.walk.top:] {
+			lines = append(lines, l.text)
+		}
+		screen = overlay(screen, popupRows(m.walkTitle(), lines, r), r.x, r.y, r.w)
 	case popConfirm:
 		r := m.confirmRect()
 		var lines []string
@@ -132,7 +139,7 @@ func (m model) count(pkgs []provider.Package) tally {
 		if p.Pinned {
 			t.pinned++
 		}
-		if len(m.vulns[pkgKey(p)]) > 0 || m.riskyAudit(p) {
+		if len(m.vulns[pkgKey(p)]) > 0 || m.riskySkill(p) {
 			t.vulnerable++
 		}
 		if len(m.depVulns[pkgKey(p)]) > 0 {
@@ -275,6 +282,9 @@ func (m model) rowKeys() []string {
 	case m.inProject():
 		pairs = append(pairs, "s", "sort", "f", "status", "d", "deps", "p", "dev", "/", "filter", "w", "home")
 	default:
+		if m.onSkills() && m.activeTab() != tabLinks {
+			pairs = append(pairs, "e", "examine skills")
+		}
 		pairs = append(pairs, "D", "remove", "i v a", "tabs", "s", "sort", "f", "status", "/", "filter", "w", "home", "n", "new package")
 	}
 	switch m.activeTab() {
@@ -362,6 +372,10 @@ func (m model) footer() string {
 		line = keys("enter", "close")
 	case pop == popDep:
 		line = keys("↑↓", "scroll", "drag", "select and copy", "c", "copy all", "esc", "close")
+	case pop == popWalk:
+		line = keys("↑↓", "scroll", "y", "keep", "D", "remove", "s", "skip", "esc", "stop")
+	case pop == popConfirm && m.confirm.skill != nil && m.canScanDeeper(*m.confirm.skill):
+		line = keys("y", "yes", "n", "no", "d", "scan deeper")
 	case pop == popConfirm && m.confirm.run != nil:
 		line = keys("y", "yes", "n", "no")
 	case pop == popConfirm:
@@ -636,6 +650,8 @@ func (m model) statusCell(p provider.Package) string {
 		return red().Render("⚠ 1 vuln")
 	case n > 1:
 		return red().Render(fmt.Sprintf("⚠ %d vulns", n))
+	case m.unsafeSkill(p):
+		return red().Render("⚠ unsafe")
 	case m.riskyAudit(p):
 		return red().Render("⚠ audit")
 	case p.Lifecycle != nil && p.Lifecycle.Ended:

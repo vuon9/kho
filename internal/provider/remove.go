@@ -70,7 +70,7 @@ func RemoveCmd(p Package, force bool) (*exec.Cmd, error) {
 		}
 		return nil, fmt.Errorf("go has no uninstall; %s is %s, so remove that file yourself and it stops being listed", p.Name, p.Path)
 	case "skills":
-		return nil, fmt.Errorf("kho doesn't remove skills; run npx skills remove %s, or unlink it from each agent in the TUI", p.Name)
+		return nil, fmt.Errorf("a skill is removed only in the TUI, with D on %s, or with npx skills remove", p.Name)
 	}
 	return nil, fmt.Errorf("kho can't remove %s packages yet", p.Source)
 }

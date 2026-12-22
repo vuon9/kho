@@ -302,7 +302,7 @@ func skillPackage(h skillHit) Package {
 	}
 	desc := ""
 	if h.Installs > 0 {
-		desc = fmt.Sprintf("%d installs", h.Installs)
+		desc = fmt.Sprintf("%d claimed installs", h.Installs)
 	}
 	// Entry carries the slug the skills CLI installs. Name is what the
 	// registry shows, which may be a display name with spaces.
@@ -536,7 +536,13 @@ type SkillDoc struct {
 	Meta   [][2]string
 	Body   string
 	Readme string
-	Files  []string
+	// Text is the whole SKILL.md, front matter included.
+	Text  string
+	Files []string
+	// Dir is the skill's folder in its repository.
+	Dir string
+	// Partial means GitHub did not list every file.
+	Partial bool
 }
 
 // Tests feed both.
@@ -556,8 +562,12 @@ func ReadRemoteSkill(ctx context.Context, p Package) (SkillDoc, error) {
 	if p.Repo == "" {
 		return SkillDoc{}, errors.New("this skill has no repository to read from")
 	}
+	if !onGitHub(p.Repo) {
+		return SkillDoc{}, errNotOnGitHub
+	}
 	paths, err := skillRepoTree(ctx, p.Repo)
-	if err != nil {
+	partial := errors.Is(err, errTreeCut)
+	if err != nil && !partial {
 		return SkillDoc{}, err
 	}
 	file := skillDocPath(paths, p.Entry)
@@ -568,8 +578,15 @@ func ReadRemoteSkill(ctx context.Context, p Package) (SkillDoc, error) {
 	if err != nil {
 		return SkillDoc{}, err
 	}
-	var doc SkillDoc
+	doc := SkillDoc{Text: data, Dir: path.Dir(file), Partial: partial}
 	doc.Meta, doc.Body = frontMatter(data)
+	for _, f := range paths {
+		if doc.Dir == "." {
+			doc.Files = append(doc.Files, f)
+		} else if rel, ok := strings.CutPrefix(f, doc.Dir+"/"); ok {
+			doc.Files = append(doc.Files, rel)
+		}
+	}
 	return doc, nil
 }
 
@@ -612,7 +629,8 @@ func ReadSkill(p Package) (SkillDoc, error) {
 	if err != nil {
 		return doc, err
 	}
-	doc.Meta, doc.Body = frontMatter(string(data))
+	doc.Text = string(data)
+	doc.Meta, doc.Body = frontMatter(doc.Text)
 	if readme, err := os.ReadFile(filepath.Join(p.Path, "README.md")); err == nil {
 		doc.Readme = string(readme)
 	}

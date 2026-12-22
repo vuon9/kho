@@ -181,6 +181,8 @@ func (m *model) click(x, y int) tea.Cmd {
 			m.confirm = nil
 		}
 		return nil
+	case popWalk:
+		return nil
 	}
 	l := m.layout()
 	r := l.row(y)
@@ -391,6 +393,9 @@ func (m *model) wheel(x, y, delta int) {
 		return
 	case popDep:
 		m.depPop.top += delta
+		return
+	case popWalk:
+		m.walk.top += delta
 		return
 	case popInstall, popConfirm:
 		return

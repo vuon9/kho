@@ -959,7 +959,17 @@ func (m model) candidateInfoLines(p provider.Package, inner int) []line {
 		status = "installed as " + q.Source + "/" + q.Name + " " + printable(q.Version)
 	}
 	add("status", status)
-	add("security", m.candidateSecurity(p))
+	if p.Source == "skills" {
+		for i, note := range m.skillNoteLines(p) {
+			label := "security"
+			if i > 0 {
+				label = " "
+			}
+			lines = append(lines, field(label, note, ""))
+		}
+	} else {
+		add("security", m.candidateSecurity(p))
+	}
 	add("from", printable(p.Origin))
 	if home := homeURL(p); home != "" {
 		addLink("home", home, home)
@@ -1021,9 +1031,6 @@ func (m model) brewCandidate(p provider.Package) ([]vuln.Advisory, string) {
 
 func (m model) candidateSecurity(p provider.Package) string {
 	eco, name := provider.Ecosystem(p), provider.OSVName(p)
-	if p.Source == "skills" {
-		return faint().Render("skills.sh audits after install")
-	}
 	if p.Source == "brew" {
 		advs, why := m.brewCandidate(p)
 		if why != "" {
@@ -1090,15 +1097,16 @@ func (m *model) askInstallNew(p provider.Package, r provider.Release) {
 			m.sourceLine(p),
 			"",
 			faint().Render("installs the newest commit from " + printable(p.Repo)),
-			ageLine(r),
 			"",
 		}
+		lines = append(lines, m.skillNoteLines(p)...)
+		lines = append(lines, "")
 		if q, ok := m.otherInstall(p); ok {
 			lines = append(lines, yellow().Render("⚠ "+p.Name+" is installed as "+q.Source+"/"+q.Name+" "+q.Version), "")
 		}
 		lines = append(lines, faint().Render("runs  ")+printable(strings.Join(cmd.Args, " ")), "",
-			accent().Render("y")+faint().Render(" run it   ")+accent().Render("n")+faint().Render(" cancel"))
-		m.confirm = &confirm{title: title + "?", lines: lines,
+			accent().Render("y")+faint().Render(" run it   ")+accent().Render("n")+faint().Render(" cancel")+m.scanDeeperHint(p))
+		m.confirm = &confirm{title: title + "?", lines: lines, skill: &p,
 			run: startInstall(title, cmd, m.log, installedMsg{provider: "skills", name: p.Name, version: provider.SkillNewest})}
 		return
 	}
@@ -1183,11 +1191,7 @@ func (m *model) loadCandidate(p provider.Package) tea.Cmd {
 		case m.focus == focusSide:
 			// Opening the row is explicit, so read at once.
 			m.skillDocFor = ""
-			m.docs[key] = &lazy[provider.SkillDoc]{}
-			cmds = append(cmds, func() tea.Msg {
-				doc, err := provider.ReadRemoteSkill(context.Background(), p)
-				return docMsg{key, doc, err}
-			})
+			cmds = append(cmds, m.checkSkill(p))
 		case m.skillDocFor != key:
 			// A cursor that lands and stays reads the doc; one that keeps
 			// moving drops its timer instead of asking GitHub for each row.

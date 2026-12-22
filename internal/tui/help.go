@@ -42,6 +42,8 @@ var helpSections = []struct {
 		{"J K  ctrl+d ctrl+u", "scroll the detail below, or move through the dependencies"},
 		{"enter", "install the version, toggle the agent's link, read the advisory,"},
 		{"", "or open a dependency's advisories"},
+		{"e", "on skills, go through the installed ones that need a look: keep, remove or skip"},
+		{"d", "in a new skill's install dialog, read every script it bundles"},
 		{"ctrl+c  t", "stop a running install; after a failure, t runs it in the terminal"},
 		{"y", "open the release page of a version without notes"},
 		{"A", "in Links, every agent the skills CLI supports, or installed ones"},

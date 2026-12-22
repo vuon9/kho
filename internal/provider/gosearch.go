@@ -202,9 +202,11 @@ func lookupGoModule(ctx context.Context, module string) (goModuleInfo, error) {
 // A missing file is not an error for a best-effort search.
 var errRepoFileNotFound = errors.New("no such repo file")
 
+const maxRepoFile = 1 << 20
+
 func fetchRepoFile(ctx context.Context, repo, file string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		"https://raw.githubusercontent.com/"+repo+"/HEAD/"+file, nil)
+		"https://raw.githubusercontent.com/"+repo+"/HEAD/"+(&url.URL{Path: file}).EscapedPath(), nil)
 	if err != nil {
 		return "", err
 	}
@@ -221,7 +223,7 @@ func fetchRepoFile(ctx context.Context, repo, file string) (string, error) {
 	default:
 		return "", githubRateHint(fmt.Errorf("github raw: %s", resp.Status))
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRepoFile))
 	if err != nil {
 		return "", err
 	}
@@ -257,12 +259,16 @@ func fetchGitTreePaths(ctx context.Context, repo, ref string) ([]string, error) 
 	return parseGitTreePaths(raw)
 }
 
+// GitHub lists at most 100,000 files. The paths it did list come with this error.
+var errTreeCut = errors.New("GitHub cut the file list short")
+
 func parseGitTreePaths(data []byte) ([]string, error) {
 	var tree struct {
 		Tree []struct {
 			Path string `json:"path"`
 			Type string `json:"type"`
 		} `json:"tree"`
+		Truncated bool `json:"truncated"`
 	}
 	if err := json.Unmarshal(data, &tree); err != nil {
 		return nil, fmt.Errorf("GitHub tree: %w", err)
@@ -272,6 +278,9 @@ func parseGitTreePaths(data []byte) ([]string, error) {
 		if e.Type == "blob" {
 			paths = append(paths, e.Path)
 		}
+	}
+	if tree.Truncated {
+		return paths, errTreeCut
 	}
 	return paths, nil
 }
@@ -371,7 +380,7 @@ func goRepoPackages(ctx context.Context, repo githubRepository, query string) ([
 	// The commands offered must exist in the version go install fetches, not
 	// only on the default branch.
 	paths, err := gitTreePaths(ctx, repo.FullName, cmp.Or(mod.Commit, mod.Version))
-	if err != nil {
+	if err != nil && !errors.Is(err, errTreeCut) {
 		return nil, err
 	}
 	dirs := goMainDirs(paths)

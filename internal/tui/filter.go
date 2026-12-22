@@ -61,7 +61,7 @@ func (m model) matchStatus(p provider.Package) bool {
 func (m model) isStatus(p provider.Package, s int) bool {
 	switch s {
 	case statusVulnerable:
-		return len(m.vulns[pkgKey(p)]) > 0 || m.riskyAudit(p) || (p.Lifecycle != nil && p.Lifecycle.Ended)
+		return len(m.vulns[pkgKey(p)]) > 0 || m.riskySkill(p) || (p.Lifecycle != nil && p.Lifecycle.Ended)
 	case statusOutdated:
 		return p.Outdated
 	case statusPinned:

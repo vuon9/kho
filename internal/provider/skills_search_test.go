@@ -44,7 +44,7 @@ func TestSkillsSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Package{{
-		Source: "skills", Name: "yaml", Desc: "1079 installs", Latest: SkillNewest,
+		Source: "skills", Name: "yaml", Desc: "1079 claimed installs", Latest: SkillNewest,
 		Origin: "acme/skills", Homepage: "https://www.skills.sh/acme/skills/yaml",
 		Repo: "acme/skills", Entry: "yaml",
 	}}

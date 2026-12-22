@@ -28,6 +28,9 @@ type confirm struct {
 	title string
 	lines []string
 	run   tea.Cmd
+	// skill is set while the dialog offers a new skill, whose checks may still
+	// be coming in.
+	skill *provider.Package
 }
 
 type installedMsg struct {
@@ -119,11 +122,19 @@ func (m *model) askInstall() {
 
 // kho changes the machine only after a person says yes.
 func (m *model) askRemove() {
-	p, ok := m.current()
-	if !ok {
-		return
+	if p, ok := m.current(); ok {
+		m.askRemovePkg(p)
 	}
-	cmd, err := provider.RemoveCmd(p, false)
+}
+
+func (m *model) askRemovePkg(p provider.Package) {
+	var cmd *exec.Cmd
+	var err error
+	if p.Source == "skills" {
+		cmd, err = provider.RemoveSkillCmd(p)
+	} else {
+		cmd, err = provider.RemoveCmd(p, false)
+	}
 	if err != nil {
 		m.confirm = &confirm{title: "Can't remove " + p.Name, lines: []string{err.Error()}}
 		return
@@ -131,6 +142,9 @@ func (m *model) askRemove() {
 	lines := []string{bold().Render(p.Name) + "  " + p.Version, ""}
 	if p.Dependency {
 		lines = append(lines, yellow().Render("⚠ another installed package needs it, so "+provider.ProviderOf(p)+" may refuse"), "")
+	}
+	if p.Source == "skills" && len(p.Agents) > 0 {
+		lines = append(lines, faint().Render("goes from  ")+strings.Join(p.Agents, ", "), "")
 	}
 	lines = append(lines, faint().Render("runs  ")+strings.Join(cmd.Args, " "), "", accent().Render("y")+faint().Render(" remove it   ")+accent().Render("n")+faint().Render(" cancel"))
 	title := "🗑 Remove " + p.Name
