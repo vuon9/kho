@@ -120,11 +120,15 @@ func TestParseLists(t *testing.T) {
 			parse: parseMiseList,
 			in: `{"node":[{"version":"22.1.0","install_path":"/m/node/22.1.0","installed":true,"active":false},
 				{"version":"24.2.0","install_path":"/m/node/24.2.0","installed":true,"active":true}],
+				"zig":[{"version":"0.13.0","requested_version":"0.13.0","install_path":"/m/zig/0.13.0","installed":true,"active":true}],
+				"ruby":[{"version":"3.3.1","requested_version":"3.3","install_path":"/m/ruby/3.3.1","installed":true,"active":true}],
 				"java":[{"version":"temurin-21.0.4+7.LTS","install_path":"/m/java/t25","installed":true,"active":false}],
 				"go":[{"version":"1.27.0","installed":false,"active":true}]}`,
 			want: []Package{
 				{Source: "mise", Name: "java", Version: "temurin-21.0.4+7.LTS", Path: "/m/java/t25"},
 				{Source: "mise", Name: "node", Version: "24.2.0", Path: "/m/node/24.2.0", Versions: []string{"22.1.0", "24.2.0"}},
+				{Source: "mise", Name: "ruby", Version: "3.3.1", Path: "/m/ruby/3.3.1", Requested: "3.3"},
+				{Source: "mise", Name: "zig", Version: "0.13.0", Path: "/m/zig/0.13.0", Requested: "0.13.0", Pinned: true},
 			},
 		},
 	}

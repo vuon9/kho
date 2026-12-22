@@ -28,7 +28,9 @@ type Package struct {
 	Note       string   `json:"note,omitempty"`
 	Repo       string   `json:"repo,omitempty"`
 	Entry      string   `json:"entry,omitempty"`
-	Deps       []Dep    `json:"deps,omitempty"`
+	// Requested is the version a mise config file asks for, such as "22".
+	Requested string `json:"requested,omitempty"`
+	Deps      []Dep  `json:"deps,omitempty"`
 	// Set only for project packages, which kho never changes.
 	Lockfile string `json:"lockfile,omitempty"`
 	Dev      bool   `json:"dev,omitempty"`
