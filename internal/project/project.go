@@ -268,6 +268,10 @@ func detect(dir, rel string, files, above map[string]bool) ([]Lockfile, map[stri
 		add(gemfile, "gem", noLock("bundle lock"))
 	}
 
+	if files["Brewfile"] {
+		add("Brewfile", "brew", "")
+	}
+
 	if files["packages.lock.json"] {
 		add("packages.lock.json", "nuget", "")
 	} else if f := nugetProject(dir, files); f != "" {
@@ -347,6 +351,7 @@ var readers = map[string]func(dir, name string) ([]provider.Package, error){
 	"nuget":    readNuget,
 	"maven":    readPom,
 	"gradle":   readGradle,
+	"brew":     readBrewfile,
 }
 
 func readLockfile(root, rel, manager string) Lockfile {
@@ -364,7 +369,7 @@ func readLockfile(root, rel, manager string) Lockfile {
 		lf.Err = fmt.Sprintf("read the first %d packages only", MaxPackages)
 	}
 	for i := range pkgs {
-		pkgs[i].Source = manager
+		pkgs[i].Source = cmp.Or(pkgs[i].Source, manager)
 		pkgs[i].Lockfile = rel
 		pkgs[i].Name, pkgs[i].Version = clean(pkgs[i].Name), clean(pkgs[i].Version)
 		for j := range pkgs[i].Via {
@@ -378,7 +383,7 @@ func readLockfile(root, rel, manager string) Lockfile {
 // npm can install the same version at several places in node_modules.
 func tidy(pkgs []provider.Package) []provider.Package {
 	slices.SortFunc(pkgs, func(a, b provider.Package) int {
-		if c := cmp.Or(strings.Compare(a.Name, b.Name), vuln.Compare(a.Version, b.Version),
+		if c := cmp.Or(strings.Compare(a.Source, b.Source), strings.Compare(a.Name, b.Name), vuln.Compare(a.Version, b.Version),
 			cmp.Compare(boolRank(a.Dependency), boolRank(b.Dependency)), cmp.Compare(boolRank(a.Dev), boolRank(b.Dev)),
 			cmp.Compare(reach(a), reach(b)), strings.Compare(a.Path, b.Path), strings.Compare(a.Entry, b.Entry)); c != 0 {
 			return c
@@ -387,7 +392,7 @@ func tidy(pkgs []provider.Package) []provider.Package {
 	})
 	var out []provider.Package
 	for _, p := range pkgs {
-		if n := len(out); n > 0 && out[n-1].Name == p.Name && out[n-1].Version == p.Version {
+		if n := len(out); n > 0 && out[n-1].Source == p.Source && out[n-1].Name == p.Name && out[n-1].Version == p.Version {
 			out[n-1].Dev = out[n-1].Dev && p.Dev
 			continue
 		}
@@ -603,6 +608,8 @@ func FixCommand(p provider.Package, version string) string {
 	case "nuget":
 		// Adding a package something else pulls in is how NuGet overrides it.
 		return "dotnet add package " + p.Name + " --version " + version
+	case "brew":
+		return "brew upgrade " + p.Name
 	case "maven":
 		return "set " + p.Name + " to " + provider.MavenBuild(version, p.Version) + " in pom.xml"
 	case "gradle":

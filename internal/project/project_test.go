@@ -449,6 +449,17 @@ func TestReadLockfile(t *testing.T) {
 				)),
 		},
 		{
+			id:      "a Brewfile gives formulae and casks, and only names written out",
+			path:    "brew/Brewfile",
+			manager: "brew",
+			want: Lockfile{Path: "brew/Brewfile", Manager: "brew", Packages: []provider.Package{
+				{Source: "brew", Name: "acme/tools/bramble", Lockfile: "brew/Brewfile"},
+				{Source: "brew", Name: "anvil@2", Lockfile: "brew/Brewfile"},
+				{Source: "brew", Name: "ledger", Lockfile: "brew/Brewfile"},
+				{Source: "cask", Name: "ledger", Lockfile: "brew/Brewfile"},
+			}},
+		},
+		{
 			id:      "broken lockfile says why",
 			path:    "broken/package-lock.json",
 			manager: "npm",
@@ -632,12 +643,13 @@ func TestFind(t *testing.T) {
 				"proj/j/build.gradle":                      "",
 				"proj/j/gradle.lockfile":                   "",
 				"proj/j/gradle/libs.versions.toml":         "",
+				"proj/a/Brewfile":                          "",
 				"proj/k/node_modules/x/libs.versions.toml": "",
 			},
 			start: "proj",
 			root:  "proj",
 			projects: []Project{
-				{Dir: "a", Lockfiles: []Lockfile{{Path: "a/pdm.lock", Manager: "pdm"}}},
+				{Dir: "a", Lockfiles: []Lockfile{{Path: "a/Brewfile", Manager: "brew"}, {Path: "a/pdm.lock", Manager: "pdm"}}},
 				{Dir: "b", Lockfiles: []Lockfile{{Path: "b/Pipfile", Manager: "pipenv", Missing: note("pipenv lock")}}},
 				{Dir: "c", Lockfiles: []Lockfile{{Path: "c/Pipfile.lock", Manager: "pipenv"}}},
 				{Dir: "d", Lockfiles: []Lockfile{{Path: "d/pyproject.toml", Manager: "pdm", Missing: note("pdm lock")}}},
@@ -1028,6 +1040,12 @@ func TestFixCommand(t *testing.T) {
 			want:    "set com.acme:ledger to 32.0.0-jre in pom.xml",
 		},
 		{
+			id:      "a Brewfile package is upgraded on the machine",
+			pkg:     provider.Package{Source: "brew", Name: "anvil", Lockfile: "Brewfile"},
+			version: "0.2.94",
+			want:    "brew upgrade anvil",
+		},
+		{
 			id:      "gradle names the edit",
 			pkg:     provider.Package{Source: "gradle", Name: "com.acme:ledger"},
 			version: "2.17.1",
@@ -1221,7 +1239,7 @@ func TestFixCommand(t *testing.T) {
 		},
 		{
 			id:      "a source with no project lockfile",
-			pkg:     provider.Package{Source: "brew", Name: "anvil"},
+			pkg:     provider.Package{Source: "dpkg", Name: "anvil"},
 			version: "0.2.94",
 			want:    "",
 		},

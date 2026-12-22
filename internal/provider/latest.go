@@ -153,9 +153,13 @@ var MaxLatest = 200
 // Transitive packages are left alone: a project can have a thousand, and the
 // direct ones are what a person upgrades.
 func FillLatest(ctx context.Context, pkgs []Package) []Package {
-	var direct []Package
-	var at []int
+	var direct, brew []Package
+	var at, brewAt []int
 	for i, p := range pkgs {
+		if ProviderOf(p) == "brew" {
+			brew, brewAt = append(brew, p), append(brewAt, i)
+			continue
+		}
 		if p.Dependency {
 			continue
 		}
@@ -168,6 +172,12 @@ func FillLatest(ctx context.Context, pkgs []Package) []Package {
 	direct = fillLatest(ctx, direct, RegistryLatest)
 	for j, i := range at {
 		pkgs[i] = direct[j]
+	}
+	if len(brew) > 0 {
+		fillBrewfile(ctx, brew)
+	}
+	for j, i := range brewAt {
+		pkgs[i] = brew[j]
 	}
 	return pkgs
 }

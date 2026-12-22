@@ -1,0 +1,11 @@
+# brew "commented"
+tap "acme/tools"
+brew "acme/tools/bramble", args: ["HEAD"]
+brew 'anvil@2'
+brew("ledger", restart_service: true) if OS.mac?
+cask "ledger"
+brew "--force"
+brew "x#{`id`}"
+brew name
+mas "Shop", id: 1
+vscode "acme.shop"

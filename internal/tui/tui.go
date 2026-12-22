@@ -173,6 +173,7 @@ type scanMsg struct {
 	hits       map[string][]string
 	advisories map[string]vuln.Advisory
 	err        error
+	dnf        bool
 }
 
 // queries are the formulae the scan covered, so a formula with no findings is
@@ -351,6 +352,7 @@ var now = time.Now
 var (
 	scanOSV      = vuln.Scan
 	scanBrew     = provider.ScanBrewVulns
+	scanDnf      = provider.ScanDnf
 	scanFormula  = provider.ScanBrewFormula
 	fetchHistory = vuln.History
 	fetchAudits  = vuln.SkillAudits
@@ -480,14 +482,14 @@ func pkgKey(p provider.Package) string {
 	// same one, so a project package is known by all three. A system source
 	// package can also be installed at two versions at once.
 	if p.Lockfile != "" {
-		return p.Lockfile + "\x00" + p.Name + "\x00" + p.Version
+		return p.Lockfile + "\x00" + p.Source + "\x00" + p.Name + "\x00" + p.Version
 	}
 	return p.Source + "\x00" + p.Name + "\x00" + p.Version
 }
 
 func selectKey(p provider.Package) string {
 	if p.Lockfile != "" {
-		return p.Lockfile + "\x00" + p.Name
+		return p.Lockfile + "\x00" + p.Source + "\x00" + p.Name
 	}
 	return p.Source + "\x00" + p.Name
 }
@@ -702,7 +704,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.reindex()
 	case scanMsg:
 		m.scanning--
-		m.secErr = msg.err
+		if msg.err != nil || !msg.dnf {
+			m.secErr = msg.err
+		}
 		if msg.err == nil {
 			m.db.Merge(msg.hits, msg.advisories, now())
 			m.save()
@@ -881,7 +885,7 @@ func (m *model) secure(pkgs []provider.Package, force bool) tea.Cmd {
 		}
 		cmds = append(cmds, func() tea.Msg {
 			hits, advs, err := scanOSV(context.Background(), queries, known)
-			return scanMsg{hits, advs, err}
+			return scanMsg{hits: hits, advisories: advs, err: err}
 		})
 	}
 	if len(audits) > 0 {
@@ -898,11 +902,21 @@ func (m *model) secure(pkgs []provider.Package, force bool) tea.Cmd {
 			return brewScanMsg{result, brew, err}
 		})
 	}
+	if dnf := provider.DnfQueries(pkgs); len(dnf) > 0 && (force || len(m.db.Stale(dnf, now())) > 0) {
+		m.scanning++
+		cmds = append(cmds, func() tea.Msg {
+			hits, advs, err := scanDnf(context.Background(), dnf)
+			return scanMsg{hits, advs, err, true}
+		})
+	}
 	return tea.Batch(cmds...)
 }
 
 func securityQuery(p provider.Package) (vuln.Query, bool) {
 	if q, ok := provider.Query(p); ok {
+		return q, true
+	}
+	if q, ok := provider.DnfQuery(p); ok {
 		return q, true
 	}
 	return provider.BrewQuery(p)
@@ -913,7 +927,10 @@ func (m model) securityErr() error {
 }
 
 func (m model) coverage(p provider.Package) string {
-	if p.Source != "brew" {
+	if q, ok := provider.DnfQuery(p); ok && len(m.db.Stale([]vuln.Query{q}, now())) == 0 {
+		return ""
+	}
+	if _, ok := provider.BrewQuery(p); !ok {
 		return provider.Coverage(p)
 	}
 	if note := m.db.BrewNote(); note != "" {

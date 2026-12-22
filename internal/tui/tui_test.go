@@ -195,6 +195,9 @@ func loaded(t *testing.T) model {
 		return map[string]vuln.SkillAudit{"someone/skills/pathmaker": {Gen: "safe", Socket: "safe", Snyk: "medium"}}, nil
 	}
 	scanBrew = func(context.Context) (vuln.BrewResult, error) { return brewScanResult, nil }
+	scanDnf = func(context.Context, []vuln.Query) (map[string][]string, map[string]vuln.Advisory, error) {
+		return nil, nil, nil
+	}
 	scanFormula = func(context.Context, string) (vuln.BrewResult, error) {
 		return vuln.BrewResult{Checked: 1, Complete: true}, nil
 	}

@@ -36,7 +36,14 @@ if grep -q '"source": "dpkg"' "$work/fedora.json"; then
 fi
 
 run fedora:latest check --json > "$work/fedora-check.json"
-grep -q '"reason": "OSV has no Fedora ecosystem"' "$work/fedora-check.json" || {
-	echo "fedora: check did not name the OSV coverage gap" >&2
+grep -q '"reason": "dnf has no security advisories here' "$work/fedora-check.json" || {
+	echo "fedora: check did not name the coverage gap without advisories" >&2
 	exit 1
 }
+
+# Online, so dnf can read Fedora's own advisories.
+docker run --rm -v "$work/kho:/kho:ro" fedora:latest /kho check --json > "$work/fedora-online.json" || [ $? -eq 3 ]
+if grep -q '"reason": "dnf has no security advisories here' "$work/fedora-online.json"; then
+	echo "fedora: check did not read Fedora's advisories" >&2
+	exit 1
+fi

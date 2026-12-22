@@ -123,6 +123,9 @@ func NormalizePyPI(name string) string {
 }
 
 func (a Advisory) URL() string {
+	if strings.HasPrefix(a.ID, "FEDORA-") {
+		return "https://bodhi.fedoraproject.org/updates/" + a.ID
+	}
 	return "https://osv.dev/vulnerability/" + a.ID
 }
 

@@ -42,6 +42,7 @@ const (
 	lookupBrew   = "brew vulns"
 	lookupSkills = "skills audit"
 	lookupMise   = "mise lifecycle"
+	lookupDnf    = "dnf advisories"
 )
 
 type Env struct {
@@ -56,6 +57,7 @@ type Env struct {
 	Audits    func(context.Context, map[string][]string) (map[string]vuln.SkillAudit, error)
 	History   func(context.Context, string, string) ([]vuln.Advisory, error)
 	BrewScan  func(context.Context) (vuln.BrewResult, error)
+	DnfScan   func(context.Context, []vuln.Query) (map[string][]string, map[string]vuln.Advisory, error)
 	Run       func(*exec.Cmd) (string, error)
 	// Skipped maps each provider this machine is not set up for to what was looked for.
 	Skipped map[string]string
@@ -248,6 +250,9 @@ func (env Env) secure(ctx context.Context, pkgs []provider.Package, refresh bool
 	if err := env.brew(ctx, pkgs, refresh); err != nil {
 		lookupErrs[lookupBrew] = err.Error()
 	}
+	if err := env.dnf(ctx, pkgs, refresh); err != nil {
+		lookupErrs[lookupDnf] = err.Error()
+	}
 	lifeErrs, err := env.miseLife(ctx, pkgs, refresh)
 	if err != nil {
 		lookupErrs[lookupMise] = err.Error()
@@ -301,6 +306,19 @@ func (env Env) miseLife(ctx context.Context, pkgs []provider.Package, refresh bo
 			Ended: a.life.Ended || (!a.life.EOL.IsZero() && env.Now().After(a.life.EOL))}
 	}
 	return failed, errors.Join(errs...)
+}
+
+func (env Env) dnf(ctx context.Context, pkgs []provider.Package, refresh bool) error {
+	queries := provider.DnfQueries(pkgs)
+	if len(queries) == 0 || env.DnfScan == nil || !refresh && len(env.DB.Stale(queries, env.Now())) == 0 {
+		return nil
+	}
+	hits, advisories, err := env.DnfScan(ctx, queries)
+	if err != nil {
+		return err
+	}
+	env.DB.Merge(hits, advisories, env.Now())
+	return nil
 }
 
 // A brew too old for `brew vulns` is recorded as a coverage gap, not as an error.
@@ -475,8 +493,13 @@ func (env Env) finding(p provider.Package, advs []vuln.Advisory) Finding {
 		// kho never changes a project, so the fix is the project's own command.
 		target := f.FixedIn
 		if p.Latest != "" {
-			clear := !slices.ContainsFunc(advs, func(a vuln.Advisory) bool { return a.Affects(p.Latest) })
+			clear := !slices.ContainsFunc(advs, func(a vuln.Advisory) bool {
+				return a.Affects(p.Latest) || p.Source == "brew" && len(a.Ranges) == 0
+			})
 			f.LatestIsClear = &clear
+			if p.Source == "brew" && !clear {
+				target = ""
+			}
 			if target == "" && clear {
 				target = p.Latest
 			}
@@ -573,6 +596,14 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string, lifeErrs 
 			} else {
 				count(p, miseGapReason(p), true)
 			}
+		case p.Source == "brew":
+			count(p, gapReason(p), false)
+		case p.Source == "dnf" && env.coverage(p) == "":
+			count(p, "", false)
+			dq, _ := provider.DnfQuery(p)
+			if advs := env.DB.For(dq); len(advs) > 0 {
+				r.Vulnerable = append(r.Vulnerable, env.finding(p, advs))
+			}
 		default:
 			count(p, gapReason(p), true)
 		}
@@ -595,7 +626,7 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string, lifeErrs 
 	}
 	brewTotal := 0
 	for _, p := range pkgs {
-		if p.Source == "brew" {
+		if _, ok := provider.BrewQuery(p); ok {
 			brewTotal++
 		}
 	}
@@ -603,19 +634,19 @@ func (env Env) report(pkgs []provider.Package, errs map[string]string, lifeErrs 
 		switch note := env.DB.BrewNote(); {
 		case note != "":
 			for _, p := range pkgs {
-				if p.Source == "brew" {
+				if _, ok := provider.BrewQuery(p); ok {
 					count(p, note, false)
 				}
 			}
 		case !env.DB.BrewScanned():
 			for _, p := range pkgs {
-				if p.Source == "brew" {
+				if _, ok := provider.BrewQuery(p); ok {
 					count(p, brewNotScanned, false)
 				}
 			}
 		default:
 			for _, p := range pkgs {
-				if p.Source != "brew" {
+				if _, ok := provider.BrewQuery(p); !ok {
 					continue
 				}
 				if why := env.DB.BrewSkip(p.Name); why != "" {
@@ -779,6 +810,8 @@ func lookupCovers(key, source string) bool {
 		return source == "skills"
 	case lookupMise:
 		return source == "mise"
+	case lookupDnf:
+		return source == "dnf"
 	}
 	return false
 }
@@ -790,7 +823,10 @@ func (env Env) reads(source string) bool {
 }
 
 func (env Env) coverage(p provider.Package) string {
-	if p.Source != "brew" {
+	if q, ok := provider.DnfQuery(p); ok && len(env.DB.Stale([]vuln.Query{q}, env.Now())) == 0 {
+		return ""
+	}
+	if _, ok := provider.BrewQuery(p); !ok {
 		return provider.Coverage(p)
 	}
 	if note := env.DB.BrewNote(); note != "" {

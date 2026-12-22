@@ -54,7 +54,7 @@ func BrewVersion(v string) string {
 
 // OSV has no ecosystem for brew, so this query stays away from vuln.Scan.
 func BrewQuery(p Package) (vuln.Query, bool) {
-	if p.Source != "brew" {
+	if p.Source != "brew" || p.Version == "" {
 		return vuln.Query{}, false
 	}
 	return vuln.Query{Ecosystem: vuln.Homebrew, Name: p.Name, Version: BrewVersion(p.Version)}, true
@@ -70,7 +70,25 @@ func BrewQueries(pkgs []Package) []vuln.Query {
 	return qs
 }
 
+// OSV has no Fedora ecosystem, so this query stays away from vuln.Scan.
+func DnfQueries(pkgs []Package) []vuln.Query {
+	var qs []vuln.Query
+	for _, p := range pkgs {
+		if q, ok := DnfQuery(p); ok {
+			qs = append(qs, q)
+		}
+	}
+	return qs
+}
+
+func DnfQuery(p Package) (vuln.Query, bool) {
+	return vuln.Query{Ecosystem: vuln.Fedora, Name: p.Name, Version: p.Version}, p.Source == "dnf"
+}
+
 func Coverage(p Package) string {
+	if p.Source == "brew" && p.Version == "" {
+		return notInstalledHere
+	}
 	if p.Source == "cask" {
 		return "Homebrew scans formulae, not casks"
 	}
@@ -81,7 +99,7 @@ func Coverage(p Package) string {
 		return "installed from git, a folder, a URL or an alias, not the registry"
 	}
 	if p.Source == "dnf" {
-		return "OSV has no Fedora ecosystem"
+		return "dnf has no security advisories here, and OSV has no Fedora ecosystem"
 	}
 	return ""
 }

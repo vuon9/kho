@@ -71,6 +71,7 @@ func main() {
 		Scan:        vuln.Scan,
 		Audits:      vuln.SkillAudits,
 		BrewScan:    provider.ScanBrewVulns,
+		DnfScan:     provider.ScanDnf,
 		History:     vuln.History,
 		Major:       provider.MajorModule,
 		FindProject: project.Find,

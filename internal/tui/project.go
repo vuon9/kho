@@ -258,6 +258,9 @@ func (m model) projectFix(p provider.Package) string {
 		return ""
 	}
 	target := fixFor(advs, p.Version)
+	if p.Source == "brew" && slices.ContainsFunc(advs, func(a vuln.Advisory) bool { return len(a.Ranges) == 0 || a.Affects(p.Latest) }) {
+		return ""
+	}
 	if target == "" && p.Latest != "" && !slices.ContainsFunc(advs, func(a vuln.Advisory) bool { return a.Affects(p.Latest) }) {
 		target = p.Latest
 	}

@@ -5,7 +5,7 @@ description: "Use when the user asks whether their machine or a project is safe,
 
 # Use kho
 
-kho lists every package on this machine (Homebrew, npm, bun, pnpm, yarn and Composer globals, pipx, uv tools, pip packages, `cargo install` crates, Ruby gems, `go install` binaries, mise, Debian and Ubuntu dpkg packages, Fedora dnf packages, agent skills) and what a project's lockfiles pin. It checks them against OSV, Homebrew's own scanner, skills.sh audits and, for mise, endoflife.date release lines. You run its JSON commands and report. The user decides every change.
+kho lists every package on this machine (Homebrew, npm, bun, pnpm, yarn and Composer globals, pipx, uv tools, pip packages, `cargo install` crates, Ruby gems, `go install` binaries, mise, Debian and Ubuntu dpkg packages, Fedora dnf packages, agent skills) and what a project's lockfiles pin. It checks them against OSV, Homebrew's own scanner, Fedora's advisories, skills.sh audits and, for mise, endoflife.date release lines. You run its JSON commands and report. The user decides every change.
 
 ## Rules
 
@@ -30,12 +30,12 @@ kho check --json --require-complete=uv,npm  # 4 when one of these named sources 
 kho check --json --refresh            # skip the 12-hour cache
 ```
 
-At risk wins: exit 3 even when a gate also failed. A failed OSV, Homebrew, skills.sh or endoflife.date lookup alone only sets `complete: false` and one key in `errors` (`osv`, `brew vulns`, `skills audit` or `mise lifecycle`); `--require-complete` turns it into exit 4 when that lookup covers a named source. Bare `--require-complete` asks for every source; `--require-complete=uv,npm` asks only for the named ones. `--require` means readable; `--require-complete` also means every package that source could check was checked.
+At risk wins: exit 3 even when a gate also failed. A failed OSV, Homebrew, Fedora, skills.sh or endoflife.date lookup alone only sets `complete: false` and one key in `errors` (`osv`, `brew vulns`, `dnf advisories`, `skills audit` or `mise lifecycle`); `--require-complete` turns it into exit 4 when that lookup covers a named source. Bare `--require-complete` asks for every source; `--require-complete=uv,npm` asks only for the named ones. `--require` means readable; `--require-complete` also means every package that source could check was checked.
 
 The report:
 
 - `safe`: false when an installed package has a known advisory, a skill failed an audit, or a package's release line is past its end of life.
-- `vulnerable[]`: one entry per package, with `advisories[]` (`id`, `severity`, `summary`, `fixedIn`, `url`), `fixedIn` (the lowest version that fixes all of them), `latestIsClear`, and `fix`, a ready command when the latest version is clear. For Homebrew, `fixedIn` comes from a fixed version Homebrew names, or the first release holding its fix commit; `latestIsClear` is false whenever a finding gives no fix or span to judge by. A dpkg entry names the source package and lists its installed `binaries`.
+- `vulnerable[]`: one entry per package, with `advisories[]` (`id`, `severity`, `summary`, `fixedIn`, `url`), `fixedIn` (the lowest version that fixes all of them), `latestIsClear`, and `fix`, a ready command when the latest version is clear. For Homebrew, `fixedIn` comes from a fixed version Homebrew names, or the first release holding its fix commit; `latestIsClear` is false whenever a finding gives no fix or span to judge by. A dpkg entry names the source package and lists its installed `binaries`. A dnf finding comes from Fedora's own advisories, and the user applies it with `sudo dnf upgrade`; kho does not.
 - `vulnerableDeps[]`: advisories in a package's dependencies. OSV matches them by module, so the code may never run. Call them "worth a look", not an emergency.
 - `riskySkills[]`: skills an auditor failed, with the `report` link.
 - `outdated[]`: packages with a newer version. A `pinned` mise tool is held back by its config file, so the user edits that file; kho refuses to install over it.
@@ -44,8 +44,8 @@ The report:
 - `skipped`: managers this machine does not have, such as `{"uv": "uv not on PATH"}`. Nothing in them was read.
 - `coverage[]`: one tally per source: `source`, `total`, `checked`, and `gaps[]` with a `count` and `reason`. A cask has checked 0 because Homebrew scans formulae only; a mise tool endoflife.date does not list is a gap. `checked` means the source had an answer path for that package, not that it found it safe.
 - `notCovered[]`: the gaps as readable lines, counted by source, such as `cask: 2 of 2 packages not covered (Homebrew scans formulae, not casks)`. It is generated from `coverage`.
-- `errors`: keyed by what failed. A manager's name when it could not be listed, `<manager> latest` when only its latest versions are unknown, and `osv`, `brew vulns`, `skills audit` or `mise lifecycle` for a failed lookup.
-- `complete`: always the whole scan. It is false whenever `skipped` or `errors` is non-empty, or a package could have been checked but was not. Permanent gaps that no scan can close, such as casks, Fedora, a crate or a pip, bun, pnpm or yarn package installed from git or a folder, a mise tool endoflife.date does not list, or a skill with no repository, stay in `coverage` and `notCovered` but do not make `complete` false. `--require-complete=a,b` scopes only the exit decision: the JSON `complete` stays global, while a gap or failure in a named source exits 4.
+- `errors`: keyed by what failed. A manager's name when it could not be listed, `<manager> latest` when only its latest versions are unknown, and `osv`, `brew vulns`, `dnf advisories`, `skills audit` or `mise lifecycle` for a failed lookup.
+- `complete`: always the whole scan. It is false whenever `skipped` or `errors` is non-empty, or a package could have been checked but was not. Permanent gaps that no scan can close, such as casks, Fedora when dnf has no advisory data, a crate or a pip, bun, pnpm or yarn package installed from git or a folder, a mise tool endoflife.date does not list, or a skill with no repository, stay in `coverage` and `notCovered` but do not make `complete` false. `--require-complete=a,b` scopes only the exit decision: the JSON `complete` stays global, while a gap or failure in a named source exits 4.
 
 `kho show pipx/bramble --json` gives one package with every advisory. `kho list` prints every package as JSON without security checks. `kho version` prints the version, `kho help` every command.
 
@@ -58,11 +58,12 @@ kho check --project --prod-only --json       # dev dependencies stay out of the 
 kho check --project --require-images --json  # 4 when an image could not be resolved
 ```
 
-kho parses `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `go.mod`, `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, pinned `requirements*.txt`, `Cargo.lock`, `Gemfile.lock`, `packages.lock.json`, `gradle.lockfile`, `gradle/libs.versions.toml` and `pom.xml` itself, four folders deep, and never runs the project's tools. Check a deeper folder directly. `--require` is for the machine only. With `--project`, `--require-complete` takes no source list.
+kho parses `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `go.mod`, `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, pinned `requirements*.txt`, `Cargo.lock`, `Gemfile.lock`, `packages.lock.json`, `gradle.lockfile`, `gradle/libs.versions.toml`, `pom.xml` and `Brewfile` itself, four folders deep, and never runs the project's tools. Check a deeper folder directly. `--require` is for the machine only. With `--project`, `--require-complete` takes no source list.
 
 - Each finding adds `lockfile`, `dev`, and `via`, the chain of packages that pulls it in. Its `fix` is the project's own command, run in that lockfile's folder (`npm update qs`). Never use `kho install` for a project dependency. `Gemfile.lock` does not say which gems are for development, so none has `dev` and `--prod-only` keeps them all. `packages.lock.json` does not either.
 - For pip, Maven and Gradle, `fix` is an edit to make, not a command to run.
 - `pom.xml` and `gradle/libs.versions.toml` name direct dependencies only, so a project with one is never `complete`. Say that what they pull in was not checked.
+- A `Brewfile` holds no versions. kho checks the ones installed on this machine, and a package that is not installed is a gap.
 - `project.lockfiles[]` lists what was read. A manifest with no lockfile, a lockfile that failed, a folder too deep, or a scan that stopped early sets `complete: false` and is named in `notCovered` or `errors`. Under `--require-complete` these, or no lockfiles at all, exit 4.
 - `images[]` covers every `FROM` in Dockerfiles and `image:` in compose files, with `state`, `presence` (`local`, `missing`, `unknown`), `upstream`, `eol`, `file` and `line`. kho never pulls an image or reads inside one, so a state is not a vulnerability claim. `eol` or `gone` puts the project at risk; `stale` is only a hint unless `--require-images` is set. A reference chosen at build time is `unresolved` and names its variable.
 
