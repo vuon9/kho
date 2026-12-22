@@ -79,10 +79,8 @@ func (m *model) setRail(i int) {
 	rows := m.railRows()
 	i = max(min(i, len(rows)-1), 0)
 	if i != m.rail {
+		m.stashSearch()
 		m.rail, m.cursor, m.offset = i, 0, 0
-		// Search is transient and never carries a query into a panel the
-		// person did not ask about.
-		m.search = nil
 	}
 	m.railKey = rows[i].key
 }
@@ -119,19 +117,13 @@ func (m model) railAll() (lines []string, rowOf []int, block int) {
 	rule := projRule(inner)
 	block = -1
 	rows := m.railRows()
-	signsOnly := false
-	for _, r := range rows {
-		// A folder name can be any length, so the project row is cut instead.
-		if r.kind != rowProject {
-			signsOnly = signsOnly || lipgloss.Width(r.name) > inner-15-railIndent(r)
-		}
-	}
+	badgeW := m.railBadgeW(rows, inner)
 	for i, r := range rows {
 		if r.kind == rowProject {
 			block = len(lines)
 			lines, rowOf = append(lines, rule), append(rowOf, -1)
 		}
-		lines, rowOf = append(lines, m.railLine(r, i == m.rail, inner, signsOnly)), append(rowOf, i)
+		lines, rowOf = append(lines, m.railLine(r, i == m.rail, inner, badgeW)), append(rowOf, i)
 	}
 	if m.dir != "" && !m.projReady() {
 		block = len(lines)
@@ -208,9 +200,34 @@ func railIndent(r railRow) int {
 	return 2
 }
 
-func (m model) railLine(r railRow, selectedRow bool, inner int, signsOnly bool) string {
+// The counts column is as wide as the widest row's counts, so none is cut.
+// When that leaves a name too little room, every row shows its signs alone,
+// since a cut name can't be read and the table shows the counts.
+func (m model) railBadgeW(rows []railRow, inner int) int {
+	w := 10
+	for _, r := range rows {
+		w = max(w, lipgloss.Width(m.badges(r, false)))
+	}
+	for _, r := range rows {
+		// A folder name can be any length, so the project row is cut instead.
+		if r.kind != rowProject && lipgloss.Width(r.name) > railNameW(inner, railIndent(r), w) {
+			return railSignsW
+		}
+	}
+	return w
+}
+
+// railSignsW fits the three signs a row can show: ⌕, ⚠ and ↑.
+const railSignsW = 3
+
+// The icon and its space, then the counts, a space and a busy mark.
+func railNameW(inner, indent, badgeW int) int {
+	return inner - indent - 3 - badgeW - 2
+}
+
+func (m model) railLine(r railRow, selectedRow bool, inner, badgeW int) string {
 	if r.kind == rowProject {
-		return m.projHeader(selectedRow, inner, signsOnly)
+		return m.projHeader(selectedRow, inner, badgeW)
 	}
 	var mark string
 	switch r.kind {
@@ -236,22 +253,15 @@ func (m model) railLine(r railRow, selectedRow bool, inner int, signsOnly bool) 
 		}
 	}
 	indent := strings.Repeat(" ", railIndent(r))
-	nameW, badges := m.railFit(r, inner-15-len(indent), inner-len(indent)-3, signsOnly)
-	line := indent + icon(r.icon) + " " + pad(r.name, nameW) + badges + " " + mark
+	line := indent + icon(r.icon) + " " + pad(r.name, max(railNameW(inner, len(indent), badgeW), 3)) + m.railBadges(r, badgeW) + " " + mark
 	if selectedRow {
 		line = selected(line, inner, m.focus == focusRail)
 	}
 	return line
 }
 
-// A narrow rail keeps every row's whole name and its signs, and drops the
-// counts, since a cut name can't be read and the table shows the counts.
-func (m model) railFit(r railRow, nameW, room int, signsOnly bool) (int, string) {
-	if !signsOnly {
-		return nameW, m.badges(r, false)
-	}
-	signs := pad(m.badges(r, true), 3)
-	return max(room-lipgloss.Width(signs)-2, 3), signs
+func (m model) railBadges(r railRow, badgeW int) string {
+	return pad(m.badges(r, badgeW == railSignsW), badgeW)
 }
 
 func (m model) badges(r railRow, signsOnly bool) string {
@@ -309,12 +319,12 @@ func (b railBadges) render(total int) string {
 	return fmt.Sprintf("%4d", total) + " " + strings.Join(b.parts, " ")
 }
 
-func (m model) projHeader(selectedRow bool, inner int, signsOnly bool) string {
+func (m model) projHeader(selectedRow bool, inner, badgeW int) string {
 	arrow := "▸"
 	if m.projOpen {
 		arrow = "▾"
 	}
-	nameW := max(inner-17, 6)
+	nameW := max(railNameW(inner, 2, badgeW), 6)
 	name := m.projName()
 	if count := fmt.Sprintf(" · %d projects", len(m.proj.Projects)); len(m.proj.Projects) > 1 && nameW-len(count) >= 4 {
 		name = ansi.Truncate(name, nameW-len(count), "…") + count
@@ -323,8 +333,7 @@ func (m model) projHeader(selectedRow bool, inner int, signsOnly bool) string {
 	if m.projBusy != "" {
 		mark = m.spin()
 	}
-	nameW, badges := m.railFit(railRow{kind: rowProject, key: "project"}, nameW, inner-5, signsOnly)
-	line := arrow + " " + icon("project") + " " + pad(name, nameW) + badges + " " + mark
+	line := arrow + " " + icon("project") + " " + pad(name, nameW) + m.railBadges(railRow{kind: rowProject, key: "project"}, badgeW) + " " + mark
 	if selectedRow {
 		line = selected(line, inner, m.focus == focusRail)
 	}

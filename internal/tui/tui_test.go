@@ -1296,7 +1296,7 @@ func TestHelp(t *testing.T) {
 		{"k scrolls back up", 40, []tea.Msg{key("?"), key("j"), key("j"), key("j"), key("k")}, 2, "", first, true},
 		{"the wheel scrolls it", 40, []tea.Msg{key("?"), wheel, wheel}, 2, "", first, true},
 		{"it opens at the top again", 40, []tea.Msg{key("?"), key("j"), key("j"), key("?"), key("?")}, 0, first, last, true},
-		{"a tall screen shows every key", 54, []tea.Msg{key("?"), key("j")}, 0, first + "|" + last, "", false},
+		{"a tall screen shows every key", 55, []tea.Msg{key("?"), key("j")}, 0, first + "|" + last, "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {
@@ -2758,5 +2758,46 @@ func TestBrewScanShowsFindingsAndWhatItCouldNotCheck(t *testing.T) {
 	m = press(t, m, "j", "a")
 	if s := screen(m); !strings.Contains(s, "Not covered: Homebrew found no source it") {
 		t.Errorf("gust was skipped, so its security tab must say why:\n%s", s)
+	}
+}
+
+func TestRailCountsAreNeverCut(t *testing.T) {
+	tests := []struct {
+		width int
+		want  []string
+		not   []string
+	}{
+		{width: 160, want: []string{"150 ⚠12 ↑150"}, not: []string{"…"}},
+		{width: 90, want: []string{"brew", "⚠↑"}, not: []string{"…", "↑150"}},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprint(tt.width, " columns"), func(t *testing.T) {
+			m := loaded(t)
+			var many []provider.Package
+			for i := range 150 {
+				p := provider.Package{Source: "brew", Name: fmt.Sprintf("tool%03d", i), Version: "1.0", Latest: "2.0", Outdated: true}
+				many = append(many, p)
+				if i < 12 {
+					m.vulns[pkgKey(p)] = []vuln.Advisory{redos}
+				}
+			}
+			m.pkgs["brew"] = many
+			m = update(t, m, tea.WindowSizeMsg{Width: tt.width, Height: 40})
+			l := m.layout()
+			rail := ""
+			for _, line := range strings.Split(screen(m), "\n")[l.top : l.top+l.bodyH] {
+				rail += ansi.Cut(line, 0, l.railW) + "\n"
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(rail, want) {
+					t.Errorf("rail lacks %q:\n%s", want, rail)
+				}
+			}
+			for _, not := range tt.not {
+				if strings.Contains(rail, not) {
+					t.Errorf("rail has %q:\n%s", not, rail)
+				}
+			}
+		})
 	}
 }

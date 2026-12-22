@@ -65,7 +65,7 @@ cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
 
 ## Use it
 
-Run `kho` for the terminal app, or `kho <folder>` to read another folder's project. Press `?` for every key. On a package manager's panel, `n` searches for a package to install, and on the machine's docker panel it searches Docker Hub for an image to pull.
+Run `kho` for the terminal app, or `kho <folder>` to read another folder's project. Press `?` for every key. On a package manager's panel, `n` searches for a package to install, and on the machine's docker panel it searches Docker Hub for an image to pull. In the results, `n` goes back to the installed list and keeps them, and `n` again shows them.
 
 The CLI does the same from a script. JSON goes to stdout, everything else to stderr, and `install` and `remove` only print what they would run until you add `--yes`.
 

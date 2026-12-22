@@ -53,17 +53,21 @@ type searchState struct {
 	// installed package into a candidate or the other way round by itself.
 	rows []provider.Package
 	// Docker Hub's answer, when the search is from the machine images row.
-	hub               []registry.HubRepo
-	installed         map[string]string
-	started           time.Time
-	took              time.Duration
-	savedCursor       int
-	savedOffset       int
+	hub         []registry.HubRepo
+	installed   map[string]string
+	started     time.Time
+	took        time.Duration
+	savedCursor int
+	savedOffset int
+	// Where the results were when n hid them.
+	resultCursor      int
+	resultOffset      int
 	installedName     string
 	installedProvider string
 }
 
 type searchMsg struct {
+	scope   string
 	gen     int
 	manager string
 	pkgs    []provider.Package
@@ -75,6 +79,7 @@ type searchMsg struct {
 }
 
 type findMsg struct {
+	scope   string
 	gen     int
 	manager string
 	source  string
@@ -121,6 +126,16 @@ func (m *model) openSearch() {
 	}
 	if r.kind == rowProvider && !m.providerCanSearch(r.name) {
 		m.notice = r.name + " can't search yet"
+		return
+	}
+	// A filter that matches nothing installed is newer than shelved results, so
+	// it is what gets searched.
+	if st := m.shelved[r.key]; st != nil && (m.filter() == "" || m.filter() == st.query) {
+		delete(m.shelved, r.key)
+		st.savedCursor, st.savedOffset = m.cursor, m.offset
+		m.search = st
+		m.cursor, m.offset = st.resultCursor, st.resultOffset
+		m.focus, m.notice = focusTable, ""
 		return
 	}
 	m.search = &searchState{
@@ -224,12 +239,12 @@ func (m *model) searchRun(gen int, q string) tea.Cmd {
 	switch r.kind {
 	case rowMachineImages:
 		st.asks = append(st.asks, hubName)
-		cmds = append(cmds, m.hubCmd(gen, q))
+		cmds = append(cmds, m.hubCmd(st.scope, gen, q))
 	case rowAll:
 		for _, p := range provider.Searchers(m.providers) {
 			p := p
 			st.asks = append(st.asks, p.Name())
-			cmds = append(cmds, m.searchCmd(p, gen, q))
+			cmds = append(cmds, m.searchCmd(p, st.scope, gen, q))
 		}
 	case rowProvider:
 		p := m.provider(r.name)
@@ -238,10 +253,10 @@ func (m *model) searchRun(gen int, q string) tea.Cmd {
 		}
 		if _, ok := p.(provider.Searcher); ok {
 			st.asks = append(st.asks, p.Name())
-			cmds = append(cmds, m.searchCmd(p, gen, q))
+			cmds = append(cmds, m.searchCmd(p, st.scope, gen, q))
 		} else if _, ok := p.(provider.Finder); ok {
 			st.asks = append(st.asks, p.Name())
-			cmds = append(cmds, m.exactCmd(p, r.name, gen, q))
+			cmds = append(cmds, m.exactCmd(p, r.name, st.scope, gen, q))
 		}
 	}
 	if len(cmds) == 0 {
@@ -251,31 +266,40 @@ func (m *model) searchRun(gen int, q string) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-func (m model) searchCmd(p provider.Provider, gen int, q string) tea.Cmd {
+func (m model) searchCmd(p provider.Provider, scope string, gen int, q string) tea.Cmd {
 	s, name := p.(provider.Searcher), p.Name()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), searchTimeout)
 		defer cancel()
 		pkgs, err := s.Search(ctx, q, searchLimit)
-		return searchMsg{gen: gen, manager: name, pkgs: pkgs, err: err}
+		return searchMsg{scope: scope, gen: gen, manager: name, pkgs: pkgs, err: err}
 	}
 }
 
-func (m model) exactCmd(p provider.Provider, source string, gen int, q string) tea.Cmd {
+func (m model) exactCmd(p provider.Provider, source, scope string, gen int, q string) tea.Cmd {
 	f, name := p.(provider.Finder), p.Name()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), searchTimeout)
 		defer cancel()
 		found, err := f.Find(ctx, source, q)
 		if err != nil {
-			return searchMsg{gen: gen, manager: name, err: err, exact: true}
+			return searchMsg{scope: scope, gen: gen, manager: name, err: err, exact: true}
 		}
-		return searchMsg{gen: gen, manager: name, pkgs: []provider.Package{found}, exact: true}
+		return searchMsg{scope: scope, gen: gen, manager: name, pkgs: []provider.Package{found}, exact: true}
 	}
 }
 
+// Results hidden with n still take their answers, so they are whole when n
+// shows them again.
+func (m *model) searchFor(scope string) *searchState {
+	if m.search != nil && m.search.scope == scope {
+		return m.search
+	}
+	return m.shelved[scope]
+}
+
 func (m *model) gotSearch(msg searchMsg) {
-	st := m.search
+	st := m.searchFor(msg.scope)
 	if st == nil || st.mode != modeResults || msg.gen != st.gen {
 		return
 	}
@@ -287,7 +311,9 @@ func (m *model) gotSearch(msg searchMsg) {
 			st.hub = msg.repos[:min(len(msg.repos), searchLimit)]
 		}
 		st.busy, st.took = false, now().Sub(st.started)
-		m.cursor = min(m.cursor, max(len(st.hub)-1, 0))
+		if st == m.search {
+			m.cursor = min(m.cursor, max(len(st.hub)-1, 0))
+		}
 		return
 	}
 	// A refinement keeps the other managers' rows and replaces this manager's,
@@ -341,7 +367,7 @@ func (m model) providerIndex(name string) int {
 
 // Some managers' search does not return the newest version.
 func (m *model) gotFind(msg findMsg) {
-	st := m.search
+	st := m.searchFor(msg.scope)
 	if st == nil || st.mode != modeResults || msg.gen != st.gen {
 		return
 	}
@@ -710,12 +736,43 @@ func (m model) searchStatusCell(p provider.Package) string {
 	return green().Render("✓ installed " + printable(p.Version))
 }
 
+// n in results goes back to the list and keeps them for the next n.
+func (m *model) hideSearch() {
+	st := m.search
+	if st == nil || st.mode != modeResults {
+		return
+	}
+	st.resultCursor, st.resultOffset = m.cursor, m.offset
+	m.closeSearch()
+	st.editing, st.installedName, st.installedProvider = false, "", ""
+	m.keep(st)
+}
+
+// A panel switch keeps the results for that panel, and never shows them in another.
+func (m *model) stashSearch() {
+	if st := m.search; st != nil && st.mode == modeResults {
+		st.resultCursor, st.resultOffset = m.cursor, m.offset
+		st.editing = false
+		m.keep(st)
+	}
+	m.search = nil
+}
+
+func (m *model) keep(st *searchState) {
+	if m.shelved == nil {
+		m.shelved = map[string]*searchState{}
+	}
+	m.shelved[st.scope] = st
+}
+
 // A row installed during the search is the one selected when results close.
+// esc ends the search for good, so nothing is kept.
 func (m *model) closeSearch() {
 	st := m.search
 	if st == nil {
 		return
 	}
+	delete(m.shelved, st.scope)
 	m.search = nil
 	m.focus = focusTable
 	if st.mode != modeResults {
@@ -762,13 +819,13 @@ func (m *model) openResult() tea.Cmd {
 		return nil
 	}
 	st.finding = true
-	gen, source, name := st.gen, p.Source, p.Name
+	scope, gen, source, name := st.scope, st.gen, p.Source, p.Name
 	manager := providerOfSource(p.Source)
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), searchTimeout)
 		defer cancel()
 		found, err := f.Find(ctx, source, name)
-		return findMsg{gen: gen, manager: manager, source: source, name: name, pkg: found, err: err}
+		return findMsg{scope: scope, gen: gen, manager: manager, source: source, name: name, pkg: found, err: err}
 	}
 }
 
@@ -848,6 +905,8 @@ func (m *model) pressSearch(key string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 	case "/":
 		st.editing, st.draft = true, st.query
+	case "n":
+		m.hideSearch()
 	case "w":
 		return m.openCandidateHome(), false
 	case "enter":
@@ -1252,6 +1311,14 @@ func (m *model) gotInstalled(msg installedMsg) {
 		}
 		st.installed[pkgKey(p)] = msg.version
 		st.installedName, st.installedProvider = msg.name, msg.provider
+	}
+}
+
+// The list has reloaded since any install in shelved results, so what they
+// remember would only hide a removal.
+func (m *model) forgetInstalls() {
+	for _, st := range m.shelved {
+		st.installed = nil
 	}
 }
 
