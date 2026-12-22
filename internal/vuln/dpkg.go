@@ -7,6 +7,9 @@ func CompareFor(ecosystem, a, b string) int {
 	if name == "Debian" || name == "Ubuntu" {
 		return CompareDpkg(a, b)
 	}
+	if name == Fedora {
+		return CompareRPM(a, b)
+	}
 	return Compare(a, b)
 }
 

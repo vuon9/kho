@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -222,7 +223,7 @@ func detect(dir, rel string, files, above map[string]bool) ([]Lockfile, map[stri
 		}
 	}
 	switch {
-	case files["uv.lock"] || files["poetry.lock"]:
+	case files["uv.lock"] || files["poetry.lock"] || files["pdm.lock"] || files["Pipfile.lock"]:
 		// requirements files beside these are usually exported from them.
 		if files["uv.lock"] {
 			add("uv.lock", "uv", "")
@@ -230,12 +231,20 @@ func detect(dir, rel string, files, above map[string]bool) ([]Lockfile, map[stri
 		if files["poetry.lock"] {
 			add("poetry.lock", "poetry", "")
 		}
+		if files["pdm.lock"] {
+			add("pdm.lock", "pdm", "")
+		}
+		if files["Pipfile.lock"] {
+			add("Pipfile.lock", "pipenv", "")
+		}
 		locked["python"] = true
 	case len(reqs) > 0:
 		for _, r := range reqs {
 			add(r, "pip", "")
 		}
 		locked["python"] = true
+	case files["Pipfile"] && !above["python"]:
+		add("Pipfile", "pipenv", noLock("pipenv lock"))
 	case files["pyproject.toml"] && !above["python"]:
 		if m := pyprojectManager(dir); m != "" {
 			add("pyproject.toml", m, noLock(m+" lock"))
@@ -257,6 +266,32 @@ func detect(dir, rel string, files, above map[string]bool) ([]Lockfile, map[stri
 		locked["gem"] = true
 	case gemfile != "" && !above["gem"]:
 		add(gemfile, "gem", noLock("bundle lock"))
+	}
+
+	if files["Brewfile"] {
+		add("Brewfile", "brew", "")
+	}
+
+	if files["packages.lock.json"] {
+		add("packages.lock.json", "nuget", "")
+	} else if f := nugetProject(dir, files); f != "" {
+		add(f, "nuget", noLock("dotnet restore --use-lock-file"))
+	}
+
+	if files[mavenPom] {
+		add(mavenPom, "maven", "")
+	}
+
+	// Gradle locks each folder on its own, so a lockfile above covers nothing
+	// here. A catalog is read only where no lockfile gives the whole answer.
+	if files[gradleLock] {
+		add(gradleLock, "gradle", "")
+		locked["gradle"] = true
+	} else if f := gradleBuild(dir, files); f != "" {
+		add(f, "gradle", noLock("gradle dependencies --write-locks with dependency locking on"))
+	}
+	if files[gradleCatalog] && path.Base(rel) == "gradle" && !above["gradle"] {
+		add(gradleCatalog, "gradle", "")
 	}
 	return out, locked
 }
@@ -292,10 +327,11 @@ func dirOf(p string) string {
 	return ""
 }
 
-// Requirements files kept in a requirements folder belong to the project above it.
+// Requirements files kept in a requirements folder belong to the project above
+// it, and so does Gradle's catalog in its gradle folder.
 func projectOf(lf Lockfile) string {
 	d := dirOf(lf.Path)
-	if lf.Manager == "pip" && path.Base(d) == "requirements" {
+	if lf.Manager == "pip" && path.Base(d) == "requirements" || path.Base(lf.Path) == gradleCatalog {
 		return dirOf(d)
 	}
 	return d
@@ -310,12 +346,21 @@ var readers = map[string]func(dir, name string) ([]provider.Package, error){
 	"pip":      readRequirements,
 	"cargo":    readCargo,
 	"gem":      readGemfileLock,
+	"pipenv":   readPipfileLock,
+	"pdm":      readPdm,
+	"nuget":    readNuget,
+	"maven":    readPom,
+	"gradle":   readGradle,
+	"brew":     readBrewfile,
 }
 
 func readLockfile(root, rel, manager string) Lockfile {
 	lf := Lockfile{Path: rel, Manager: manager}
 	pkgs, err := readers[manager](filepath.Join(root, filepath.FromSlash(path.Dir(rel))), path.Base(rel))
-	if err != nil {
+	var some partial
+	if errors.As(err, &some) {
+		lf.Missing = string(some)
+	} else if err != nil {
 		lf.Err = clean(err.Error())
 		return lf
 	}
@@ -324,7 +369,7 @@ func readLockfile(root, rel, manager string) Lockfile {
 		lf.Err = fmt.Sprintf("read the first %d packages only", MaxPackages)
 	}
 	for i := range pkgs {
-		pkgs[i].Source = manager
+		pkgs[i].Source = cmp.Or(pkgs[i].Source, manager)
 		pkgs[i].Lockfile = rel
 		pkgs[i].Name, pkgs[i].Version = clean(pkgs[i].Name), clean(pkgs[i].Version)
 		for j := range pkgs[i].Via {
@@ -338,7 +383,7 @@ func readLockfile(root, rel, manager string) Lockfile {
 // npm can install the same version at several places in node_modules.
 func tidy(pkgs []provider.Package) []provider.Package {
 	slices.SortFunc(pkgs, func(a, b provider.Package) int {
-		if c := cmp.Or(strings.Compare(a.Name, b.Name), vuln.Compare(a.Version, b.Version),
+		if c := cmp.Or(strings.Compare(a.Source, b.Source), strings.Compare(a.Name, b.Name), vuln.Compare(a.Version, b.Version),
 			cmp.Compare(boolRank(a.Dependency), boolRank(b.Dependency)), cmp.Compare(boolRank(a.Dev), boolRank(b.Dev)),
 			cmp.Compare(reach(a), reach(b)), strings.Compare(a.Path, b.Path), strings.Compare(a.Entry, b.Entry)); c != 0 {
 			return c
@@ -347,7 +392,7 @@ func tidy(pkgs []provider.Package) []provider.Package {
 	})
 	var out []provider.Package
 	for _, p := range pkgs {
-		if n := len(out); n > 0 && out[n-1].Name == p.Name && out[n-1].Version == p.Version {
+		if n := len(out); n > 0 && out[n-1].Source == p.Source && out[n-1].Name == p.Name && out[n-1].Version == p.Version {
 			out[n-1].Dev = out[n-1].Dev && p.Dev
 			continue
 		}
@@ -448,11 +493,11 @@ func readJSON(file string, v any) error {
 	return json.Unmarshal(data, v)
 }
 
-// For pip it is an edit to make, not a command. A lockfile may come from anyone, so only
+// For pip, Maven and Gradle it is an edit to make, not a command. A lockfile may come from anyone, so only
 // names and versions a shell reads as plain words, and the tool can't take for a flag, go in.
 func FixCommand(p provider.Package, version string) string {
 	plain := func(s string) bool { return shellSafe.MatchString(s) && !strings.HasPrefix(s, "-") }
-	for _, part := range []string{p.Name, p.Version, version, path.Base(p.Lockfile), p.Path, p.Entry} {
+	for _, part := range []string{p.Name, p.Version, version, path.Base(p.Lockfile), p.Path, p.Entry, p.Group} {
 		if part != "" && part != "." && !plain(part) {
 			return ""
 		}
@@ -542,6 +587,33 @@ func FixCommand(p provider.Package, version string) string {
 			return "poetry add " + p.Name + "@^" + version
 		}
 		return "poetry update " + p.Name
+	case "pipenv":
+		if p.Dependency {
+			return "pipenv update " + p.Name
+		}
+		if p.Dev {
+			return `pipenv upgrade --dev "` + p.Name + "==" + version + `"`
+		}
+		return `pipenv upgrade "` + p.Name + "==" + version + `"`
+	case "pdm":
+		// A direct requirement may pin a version that a plain update can't
+		// move past.
+		if !p.Dependency && p.Group != "" {
+			return "pdm update --unconstrained -G " + p.Group + " " + p.Name
+		}
+		if !p.Dependency {
+			return "pdm update --unconstrained " + p.Name
+		}
+		return "pdm update " + p.Name
+	case "nuget":
+		// Adding a package something else pulls in is how NuGet overrides it.
+		return "dotnet add package " + p.Name + " --version " + version
+	case "brew":
+		return "brew upgrade " + p.Name
+	case "maven":
+		return "set " + p.Name + " to " + provider.MavenBuild(version, p.Version) + " in pom.xml"
+	case "gradle":
+		return "set " + p.Name + " to " + provider.MavenBuild(version, p.Version) + " in the Gradle build"
 	case "pip":
 		file := path.Base(p.Lockfile)
 		if path.Base(path.Dir(p.Lockfile)) == "requirements" {

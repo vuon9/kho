@@ -746,6 +746,9 @@ func (m model) securityLines(p provider.Package, inner int) []line {
 			return m.unchecked(p.Name)
 		}
 		by := " on osv.dev"
+		if p.Source == "dnf" {
+			by = " in Fedora's updates"
+		}
 		if p.Source == "brew" {
 			by = " by Homebrew"
 		}

@@ -150,9 +150,9 @@ func TestStructuralCoverageGapsStayInJSONButNotComplete(t *testing.T) {
 		source   string
 		reason   string
 	}{
-		{"dnf packages have no OSV ecosystem", fake{name: "dnf", pkgs: []provider.Package{
+		{"dnf has no advisory data", fake{name: "dnf", pkgs: []provider.Package{
 			{Source: "dnf", Name: "anvil", Version: "1.2.3-1.fc45"},
-		}}, "dnf", "OSV has no Fedora ecosystem"},
+		}}, "dnf", "dnf has no security advisories here, and OSV has no Fedora ecosystem"},
 		{"a skill without a repository cannot be audited", fake{name: "skills", pkgs: []provider.Package{
 			{Source: "skills", Name: "lone", Version: "abc123"},
 		}}, "skills", "no repository to audit"},
@@ -461,5 +461,51 @@ func TestNamedVersionsCountsArchitectureCopiesOnce(t *testing.T) {
 	}
 	if got := namedVersions(pkgs, "dnf/anvil"); !slices.Equal(got, []string{"1.2.3-1.fc45"}) {
 		t.Errorf("namedVersions = %v", got)
+	}
+}
+
+func TestDnfAdvisories(t *testing.T) {
+	pkgs := []provider.Package{{Source: "dnf", Name: "anvil", Version: "1.2.3-1.fc45"}, {Source: "dnf", Name: "widget", Version: "2.0-1.fc45"}}
+	q, _ := provider.DnfQuery(pkgs[0])
+	clean, _ := provider.DnfQuery(pkgs[1])
+	tests := []struct {
+		id       string
+		hits     map[string][]string
+		err      error
+		code     int
+		found    int
+		checked  int
+		complete bool
+	}{
+		{"a fixed build in the updates is at risk", map[string][]string{q.Key(): {"adv"}, clean.Key(): nil}, nil, ExitAtRisk, 1, 2, true},
+		{"nothing to apply is safe", map[string][]string{q.Key(): nil, clean.Key(): nil}, nil, ExitOK, 0, 2, true},
+		{"a failed lookup is incomplete", nil, errors.New("no mirror"), ExitIncomplete, 0, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			env := Env{
+				Providers: []provider.Provider{fake{name: "dnf", pkgs: pkgs}},
+				DB:        vuln.NewDB(),
+				Log:       history.Open(""),
+				Out:       &out,
+				Err:       &errOut,
+				Now:       func() time.Time { return clock },
+				DnfScan: func(context.Context, []vuln.Query) (map[string][]string, map[string]vuln.Advisory, error) {
+					return tt.hits, map[string]vuln.Advisory{"adv": {ID: "FEDORA-2099-aa", Ranges: []vuln.Range{{Introduced: "0"}, {Fixed: "1.2.4-1.fc45"}}}}, tt.err
+				},
+			}
+			code := Main(env, []string{"check", "--json", "--require-complete=dnf"})
+			var r Report
+			if err := json.Unmarshal(out.Bytes(), &r); err != nil {
+				t.Fatal(err)
+			}
+			if code != tt.code || len(r.Vulnerable) != tt.found || r.Coverage[0].Checked != tt.checked || r.Complete != tt.complete {
+				t.Fatalf("exit %d, report %+v", code, r)
+			}
+			if tt.found > 0 && r.Vulnerable[0].FixedIn != "1.2.4-1.fc45" {
+				t.Errorf("fixed in %q", r.Vulnerable[0].FixedIn)
+			}
+		})
 	}
 }

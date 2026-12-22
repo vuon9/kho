@@ -231,7 +231,7 @@ func TestSearchCapabilities(t *testing.T) {
 	if got, want := names(Searchers(All())), []string{"brew", "npm", "composer", "pipx", "uv", "go", "cargo", "gem", "skills"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("searchers %v, want %v", got, want)
 	}
-	if got, want := names(Finders(All())), []string{"brew", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "go", "cargo", "gem", "skills"}; !reflect.DeepEqual(got, want) {
+	if got, want := names(Finders(All())), []string{"brew", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "pip", "go", "cargo", "gem", "skills"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("finders %v, want %v", got, want)
 	}
 	if p := ProviderNamed(All(), "uv"); p == nil || p.Name() != "uv" {

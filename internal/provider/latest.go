@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/vuon9/kho/internal/vuln"
@@ -17,11 +18,15 @@ const (
 	goProxy     = "https://proxy.golang.org"
 	cratesAPI   = "https://crates.io/api/v1/crates"
 	gemsSite    = "https://rubygems.org"
+	nugetFlat   = "https://api.nuget.org/v3-flatcontainer"
+	mavenRepo   = "https://repo1.maven.org/maven2"
+	googleRepo  = "https://dl.google.com/dl/android/maven2"
 )
 
 // Where a package came from when its manager's own registry served it.
 const (
 	npmOrigin    = "npmjs.com"
+	pypiOrigin   = "pypi.org"
 	cratesOrigin = "crates.io"
 	gemsOrigin   = "rubygems.org"
 )
@@ -34,6 +39,8 @@ func OffRegistry(p Package) bool {
 		return p.Origin != "" && p.Origin != cratesOrigin
 	case "bun", "pnpm", "yarn":
 		return p.Origin != "" && p.Origin != npmOrigin
+	case "pip":
+		return p.Origin != "" && p.Origin != pypiOrigin
 	}
 	return false
 }
@@ -58,6 +65,10 @@ func latestURL(p Package) string {
 		return gemsSite + "/api/v1/versions/" + url.PathEscape(p.Name) + "/latest.json"
 	case vuln.Packagist:
 		return packagistURL(p.Name)
+	case vuln.NuGet:
+		return nugetFlat + "/" + url.PathEscape(strings.ToLower(p.Name)) + "/index.json"
+	case vuln.Maven:
+		return mavenMetadataURL(p.Name)
 	}
 	return ""
 }
@@ -115,6 +126,9 @@ func RegistryLatest(ctx context.Context, p Package) (string, error) {
 		}
 		rels, _, err := parsePackagist(p.Name, raw)
 		return newestStable(rels), err
+	case vuln.NuGet, vuln.Maven:
+		versions, err := listedVersions(ctx, p)
+		return newestLike(versions, p.Version), err
 	}
 	return "", nil
 }
@@ -139,9 +153,13 @@ var MaxLatest = 200
 // Transitive packages are left alone: a project can have a thousand, and the
 // direct ones are what a person upgrades.
 func FillLatest(ctx context.Context, pkgs []Package) []Package {
-	var direct []Package
-	var at []int
+	var direct, brew []Package
+	var at, brewAt []int
 	for i, p := range pkgs {
+		if ProviderOf(p) == "brew" {
+			brew, brewAt = append(brew, p), append(brewAt, i)
+			continue
+		}
 		if p.Dependency {
 			continue
 		}
@@ -154,6 +172,12 @@ func FillLatest(ctx context.Context, pkgs []Package) []Package {
 	direct = fillLatest(ctx, direct, RegistryLatest)
 	for j, i := range at {
 		pkgs[i] = direct[j]
+	}
+	if len(brew) > 0 {
+		fillBrewfile(ctx, brew)
+	}
+	for j, i := range brewAt {
+		pkgs[i] = brew[j]
 	}
 	return pkgs
 }
@@ -185,6 +209,14 @@ func RegistryVersions(ctx context.Context, p Package) ([]Release, error) {
 		return crateVersions(ctx, p.Name)
 	case vuln.RubyGems:
 		return gemVersions(ctx, p.Name)
+	case vuln.NuGet, vuln.Maven:
+		versions, err := listedVersions(ctx, p)
+		slices.SortStableFunc(versions, func(a, b string) int { return vuln.Compare(b, a) })
+		var rels []Release
+		for _, v := range versions {
+			rels = append(rels, Release{Version: v})
+		}
+		return rels, err
 	}
 	return nil, fmt.Errorf("kho has no version list for %s packages yet", p.Source)
 }

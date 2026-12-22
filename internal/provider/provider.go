@@ -28,10 +28,14 @@ type Package struct {
 	Note       string   `json:"note,omitempty"`
 	Repo       string   `json:"repo,omitempty"`
 	Entry      string   `json:"entry,omitempty"`
-	Deps       []Dep    `json:"deps,omitempty"`
+	// Requested is the version a mise config file asks for, such as "22".
+	Requested string `json:"requested,omitempty"`
+	Deps      []Dep  `json:"deps,omitempty"`
 	// Set only for project packages, which kho never changes.
 	Lockfile string `json:"lockfile,omitempty"`
 	Dev      bool   `json:"dev,omitempty"`
+	// Group is the dependency group PDM needs named to change a package in it.
+	Group string `json:"group,omitempty"`
 	// Via starts with the direct package.
 	Via []string `json:"via,omitempty"`
 	// Binaries are the installed binary packages that come from this source
@@ -86,7 +90,7 @@ func ProviderOf(p Package) string {
 }
 
 func All() []Provider {
-	return []Provider{Brew{}, Npm{}, Bun{}, Pnpm{}, Yarn{}, Composer{}, Pipx{}, Uv{}, GoBin{}, Cargo{}, Gem{}, Mise{}, Skills{}, Dpkg{}, Dnf{}}
+	return []Provider{Brew{}, Npm{}, Bun{}, Pnpm{}, Yarn{}, Composer{}, Pipx{}, Uv{}, Pip{}, GoBin{}, Cargo{}, Gem{}, Mise{}, Skills{}, Dpkg{}, Dnf{}}
 }
 
 // A provider that is left out of a scan reads as "nothing installed", which hides the packages it would have

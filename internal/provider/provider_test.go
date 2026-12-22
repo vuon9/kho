@@ -120,11 +120,15 @@ func TestParseLists(t *testing.T) {
 			parse: parseMiseList,
 			in: `{"node":[{"version":"22.1.0","install_path":"/m/node/22.1.0","installed":true,"active":false},
 				{"version":"24.2.0","install_path":"/m/node/24.2.0","installed":true,"active":true}],
+				"zig":[{"version":"0.13.0","requested_version":"0.13.0","install_path":"/m/zig/0.13.0","installed":true,"active":true}],
+				"ruby":[{"version":"3.3.1","requested_version":"3.3","install_path":"/m/ruby/3.3.1","installed":true,"active":true}],
 				"java":[{"version":"temurin-21.0.4+7.LTS","install_path":"/m/java/t25","installed":true,"active":false}],
 				"go":[{"version":"1.27.0","installed":false,"active":true}]}`,
 			want: []Package{
 				{Source: "mise", Name: "java", Version: "temurin-21.0.4+7.LTS", Path: "/m/java/t25"},
 				{Source: "mise", Name: "node", Version: "24.2.0", Path: "/m/node/24.2.0", Versions: []string{"22.1.0", "24.2.0"}},
+				{Source: "mise", Name: "ruby", Version: "3.3.1", Path: "/m/ruby/3.3.1", Requested: "3.3"},
+				{Source: "mise", Name: "zig", Version: "0.13.0", Path: "/m/zig/0.13.0", Requested: "0.13.0", Pinned: true},
 			},
 		},
 	}
@@ -1168,7 +1172,7 @@ func TestMajorModuleFindsAHigherMajor(t *testing.T) {
 // Each row builds its own PATH and home, so the developer's machine does not
 // decide the result.
 func TestDetect(t *testing.T) {
-	everything := []string{"brew", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "cargo", "gem", "mise"}
+	everything := []string{"brew", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "python3", "cargo", "gem", "mise"}
 	tests := []struct {
 		id      string
 		bins    []string
@@ -1177,15 +1181,15 @@ func TestDetect(t *testing.T) {
 		skipped map[string]string
 	}{
 		{"a machine with nothing set up names every provider and why", nil, nil, nil, map[string]string{
-			"brew": "brew not on PATH", "npm": "npm not on PATH", "bun": "bun not on PATH", "pnpm": "pnpm not on PATH", "yarn": "yarn not on PATH", "cargo": "cargo not on PATH", "gem": "gem not on PATH", "composer": "composer not on PATH", "pipx": "pipx not on PATH",
+			"brew": "brew not on PATH", "npm": "npm not on PATH", "bun": "bun not on PATH", "pnpm": "pnpm not on PATH", "yarn": "yarn not on PATH", "cargo": "cargo not on PATH", "gem": "gem not on PATH", "composer": "composer not on PATH", "pipx": "pipx not on PATH", "pip": "python3 not on PATH",
 			"uv": "uv not on PATH", "go": "no Go binary directory", "mise": "mise not on PATH", "skills": "no ~/.agents/skills directory",
 		}},
 		{"a machine with some set up skips the rest", []string{"uv"}, []string{"gobin"}, []string{"uv", "go"}, map[string]string{
-			"brew": "brew not on PATH", "npm": "npm not on PATH", "bun": "bun not on PATH", "pnpm": "pnpm not on PATH", "yarn": "yarn not on PATH", "cargo": "cargo not on PATH", "gem": "gem not on PATH", "composer": "composer not on PATH", "pipx": "pipx not on PATH",
+			"brew": "brew not on PATH", "npm": "npm not on PATH", "bun": "bun not on PATH", "pnpm": "pnpm not on PATH", "yarn": "yarn not on PATH", "cargo": "cargo not on PATH", "gem": "gem not on PATH", "composer": "composer not on PATH", "pipx": "pipx not on PATH", "pip": "python3 not on PATH",
 			"mise": "mise not on PATH", "skills": "no ~/.agents/skills directory",
 		}},
 		{"a machine with everything set up skips nothing", everything, []string{"gobin", ".agents/skills"},
-			[]string{"brew", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "go", "cargo", "gem", "mise", "skills"}, map[string]string{}},
+			[]string{"brew", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "pip", "go", "cargo", "gem", "mise", "skills"}, map[string]string{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {

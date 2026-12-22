@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"sort"
 	"strings"
@@ -58,7 +59,10 @@ func Scan(ctx context.Context, ref string) ([]Vuln, error) {
 func scanOnce(ctx context.Context, ref string) ([]Vuln, error) {
 	start := time.Now()
 	cmd := exec.CommandContext(ctx, "trivy", "image", "--quiet", "--format", "json",
-		"--scanners", "vuln", "--timeout", "5m", ref)
+		"--scanners", "vuln", "--timeout", "5m", "--", ref)
+	// trivy takes a trivy.yaml and a .trivyignore from the folder it starts in,
+	// so a project could hide its own findings.
+	cmd.Dir, _ = os.UserHomeDir()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -114,7 +118,7 @@ func Parse(data []byte) ([]Vuln, error) {
 func clean(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if strings.Contains(s, "cache may be in use") {
-		return "trivy is busy with another scan, open the tab again to retry"
+		return "trivy is busy with another scan, try again in a moment"
 	}
 	if strings.Contains(s, "manifest unknown") || strings.Contains(s, "MANIFEST_UNKNOWN") || strings.Contains(s, "not found") {
 		return "the registry does not have this image, so there is nothing to scan"

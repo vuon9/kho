@@ -1,0 +1,14 @@
+{
+    "_meta": {"pipfile-spec": 6},
+    "default": {
+        "ink-pot": {"hashes": ["sha256:00"], "index": "pypi", "version": "==3.1.0"},
+        "ledger": {"git": "https://git.example.com/acme/ledger.git", "ref": "0123abcd"},
+        "shop": {"editable": true, "path": "./shop", "version": "==0.1.0"},
+        "tinyhash": {"markers": "python_version >= '3.9'", "version": "==0.4.1"}
+    },
+    "develop": {
+        "checkmate": {"index": "pypi", "version": "==9.1.0"},
+        "termtint": {"version": "==0.4.6"},
+        "tinyhash": {"version": "==0.4.1"}
+    }
+}

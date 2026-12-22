@@ -32,6 +32,8 @@ const (
 	CratesIO  = "crates.io"
 	Packagist = "Packagist"
 	RubyGems  = "RubyGems"
+	NuGet     = "NuGet"
+	Maven     = "Maven"
 )
 
 type Query struct {
@@ -97,6 +99,9 @@ func (a Advisory) For(ecosystem, name string) (Advisory, bool) {
 		if ecosystem == PyPI {
 			match = NormalizePyPI(af.Package) == NormalizePyPI(name)
 		}
+		if ecosystem == NuGet {
+			match = strings.EqualFold(af.Package, name)
+		}
 		if !match {
 			continue
 		}
@@ -118,6 +123,9 @@ func NormalizePyPI(name string) string {
 }
 
 func (a Advisory) URL() string {
+	if strings.HasPrefix(a.ID, "FEDORA-") {
+		return "https://bodhi.fedoraproject.org/updates/" + a.ID
+	}
 	return "https://osv.dev/vulnerability/" + a.ID
 }
 

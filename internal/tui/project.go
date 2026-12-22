@@ -108,7 +108,8 @@ func (m *model) gotProjectLatest(msg projectLatestMsg) {
 
 var lockfileOf = map[string]string{
 	"npm": "package-lock.json", "composer": "composer.lock", "uv": "uv.lock",
-	"poetry": "poetry.lock", "cargo": "Cargo.lock", "gem": "Gemfile.lock",
+	"poetry": "poetry.lock", "pdm": "pdm.lock", "pipenv": "Pipfile.lock", "nuget": "packages.lock.json",
+	"gradle": "gradle.lockfile", "cargo": "Cargo.lock", "gem": "Gemfile.lock",
 }
 
 // The lockfile each bare manifest is missing is stamped too, so creating one counts.
@@ -117,11 +118,7 @@ func stamps(scan project.Scan) map[string]time.Time {
 	for _, p := range scan.Projects {
 		for _, lf := range p.Lockfiles {
 			file := lf.Path
-			if lf.Missing != "" {
-				name, ok := lockfileOf[lf.Manager]
-				if !ok {
-					continue
-				}
+			if name, ok := lockfileOf[lf.Manager]; ok && lf.Missing != "" && len(lf.Packages) == 0 {
 				file = path.Join(path.Dir(lf.Path), name)
 			}
 			out[file] = modTime(filepath.Join(scan.Root, filepath.FromSlash(file)))
@@ -261,6 +258,9 @@ func (m model) projectFix(p provider.Package) string {
 		return ""
 	}
 	target := fixFor(advs, p.Version)
+	if p.Source == "brew" && slices.ContainsFunc(advs, func(a vuln.Advisory) bool { return len(a.Ranges) == 0 || a.Affects(p.Latest) }) {
+		return ""
+	}
 	if target == "" && p.Latest != "" && !slices.ContainsFunc(advs, func(a vuln.Advisory) bool { return a.Affects(p.Latest) }) {
 		target = p.Latest
 	}
