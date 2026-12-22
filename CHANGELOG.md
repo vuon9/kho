@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.21](https://github.com/vuon9/kho/compare/v0.1.20...v0.1.21) (2026-12-22)
+
+
+### Features
+
+* check skills before and after installing them ([#109](https://github.com/vuon9/kho/issues/109)) ([2563f38](https://github.com/vuon9/kho/commit/2563f386cea8dfa801bd0e24924b7b8095658961))
+* cover Cargo, Ruby gems, and bun, pnpm and yarn globals ([#105](https://github.com/vuon9/kho/issues/105)) ([cc5b7e8](https://github.com/vuon9/kho/commit/cc5b7e86599fd09bf55dcdba1f1157a056189d12))
+* **project:** read pnpm, yarn and bun lockfiles ([#102](https://github.com/vuon9/kho/issues/102)) ([a6e8247](https://github.com/vuon9/kho/commit/a6e82472bb44a3f814b89ab047f0a759bb5be8f5))
+* read more projects, pip and Fedora, scan images, and add kho upgrade ([#108](https://github.com/vuon9/kho/issues/108)) ([f29293e](https://github.com/vuon9/kho/commit/f29293e39380f3dfccd2f3c714b4866e22beaf63))
+* warn before installing a very new version ([#103](https://github.com/vuon9/kho/issues/103)) ([99eda65](https://github.com/vuon9/kho/commit/99eda653563330475dd99e421e00b02d25aa686a))
+
+
+### Bug Fixes
+
+* stop kho when its terminal closes while it is starting ([2563f38](https://github.com/vuon9/kho/commit/2563f386cea8dfa801bd0e24924b7b8095658961))
+
 ## [0.1.20](https://github.com/vuon9/kho/compare/v0.1.19...v0.1.20) (2026-12-15)
 
 
