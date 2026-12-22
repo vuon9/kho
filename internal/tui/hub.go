@@ -31,13 +31,13 @@ var searchHub = func(ctx context.Context, ask image.Asker, q string, limit int) 
 func (m model) hubScope() bool   { return m.search != nil && m.curRow().kind == rowMachineImages }
 func (m model) hubResults() bool { return m.inResults() && m.hubScope() }
 
-func (m model) hubCmd(gen int, q string) tea.Cmd {
+func (m model) hubCmd(scope string, gen int, q string) tea.Cmd {
 	ask := m.imgAsk
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), searchTimeout)
 		defer cancel()
 		repos, err := searchHub(ctx, ask, q, searchLimit)
-		return searchMsg{gen: gen, manager: hubName, repos: repos, err: err}
+		return searchMsg{scope: scope, gen: gen, manager: hubName, repos: repos, err: err}
 	}
 }
 

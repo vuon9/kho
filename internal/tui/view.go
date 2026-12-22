@@ -275,7 +275,7 @@ func (m model) rowKeys() []string {
 	case isImageRow(m.curRow().kind):
 		pairs = append(pairs, "D", "remove", "i v a", "tabs", "s", "sort", "f", "state", "/", "filter", "w", "copy name")
 		if m.curRow().kind == rowMachineImages {
-			pairs = append(pairs, "n", "search Docker Hub")
+			pairs = append(pairs, "n", m.searchKeyLabel("search Docker Hub"))
 		}
 	case m.inProjectPkg():
 		pairs = append(pairs, "s", "sort", "f", "status", "/", "filter", "w", "home")
@@ -285,7 +285,7 @@ func (m model) rowKeys() []string {
 		if m.onSkills() && m.activeTab() != tabLinks {
 			pairs = append(pairs, "e", "examine skills")
 		}
-		pairs = append(pairs, "D", "remove", "i v a", "tabs", "s", "sort", "f", "status", "/", "filter", "w", "home", "n", "new package")
+		pairs = append(pairs, "D", "remove", "i v a", "tabs", "s", "sort", "f", "status", "/", "filter", "w", "home", "n", m.searchKeyLabel("new package"))
 	}
 	switch m.activeTab() {
 	case tabVersions:
@@ -303,6 +303,14 @@ func (m model) rowKeys() []string {
 		}
 	}
 	return append(pairs, "?", "help")
+}
+
+// n brings shelved results back, unless a filter asks for a new search.
+func (m model) searchKeyLabel(fresh string) string {
+	if st := m.shelved[m.curRow().key]; st != nil && (m.filter() == "" || m.filter() == st.query) {
+		return "results"
+	}
+	return fresh
 }
 
 func (m model) enterLabel() string {
@@ -392,7 +400,7 @@ func (m model) footer() string {
 		case focusRail:
 			line = keys("↑↓", "source", "tab", "panel", "esc", "back", "?", "help")
 		default:
-			line = keys("/", "edit", "↑↓", "select", "enter", "details", "w", "home", "?", "help", "esc", "back")
+			line = keys("/", "edit", "↑↓", "select", "enter", "details", "n", "installed", "w", "home", "?", "help", "esc", "back")
 		}
 	case m.filtering:
 		line = keys("type", "to filter", "enter", "keep", "esc", "clear")

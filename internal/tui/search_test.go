@@ -808,7 +808,7 @@ func TestSearchFootersAndHelp(t *testing.T) {
 	}
 	m = typeQuery(t, m, "yq")
 	m = press(t, m, "enter")
-	if got := footerLine(m); got != "/ edit  ↑↓ select  enter details  w home  ? help  esc back" {
+	if got := footerLine(m); got != "/ edit  ↑↓ select  enter details  n installed  w home  ? help  esc back" {
 		t.Errorf("results footer %q", got)
 	}
 	m = press(t, m, "/")
@@ -817,7 +817,7 @@ func TestSearchFootersAndHelp(t *testing.T) {
 	}
 	m = press(t, m, "esc", "esc")
 	m = press(t, m, "?")
-	if sc := screen(m); !strings.Contains(sc, "this panel's registry for a package kho doesn't have") {
+	if sc := screen(m); !strings.Contains(sc, "in results, n goes back to the list and n again to the results") {
 		t.Errorf("help lacks the n key:\n%s", sc)
 	}
 }
@@ -1323,5 +1323,87 @@ func TestSkillChecksInTheInstallDialog(t *testing.T) {
 	}
 	if m = press(t, m, "n"); m.confirm != nil {
 		t.Error("n left the dialog open")
+	}
+}
+
+func TestNTogglesBetweenTheListAndResults(t *testing.T) {
+	tests := []struct {
+		id      string
+		keys    []string
+		results bool
+		query   string
+		cursor  int
+		footer  string
+	}{
+		{id: "n in results goes back to the list where it was", keys: []string{"n"}, cursor: 1, footer: "n results"},
+		{id: "n again shows the same results without asking again", keys: []string{"n", "n"}, results: true, query: "yq", cursor: 0, footer: "n installed"},
+		{id: "a panel switch keeps them for that panel", keys: []string{"n", "K", "J"}, cursor: 0, footer: "n results"},
+		{id: "esc ends the search, so n opens a fresh prompt", keys: []string{"esc", "n"}, results: false, cursor: 1},
+		{id: "a filter that matches nothing searches the filter", keys: []string{"n", "/", "z", "z", "enter", "n"}, query: "", footer: "type a name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			m, calls := searchable(t)
+			m = searchRail(t, m, "brew")
+			m.cursor = 1
+			m = press(t, typeQuery(t, press(t, m, "n"), "yq"), "enter")
+			asked := calls.brew.searches
+			for _, k := range tt.keys {
+				switch k {
+				case "K":
+					m = searchRail(t, m, "npm")
+					m = update(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})
+				case "J":
+					m = searchRail(t, m, "brew")
+					m = update(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})
+				default:
+					m = press(t, m, k)
+				}
+			}
+			if m.inResults() != tt.results {
+				t.Fatalf("in results %v, want %v", m.inResults(), tt.results)
+			}
+			if tt.results && (m.search.query != tt.query || calls.brew.searches != asked) {
+				t.Errorf("query %q after %d more asks, want %q and none", m.search.query, calls.brew.searches-asked, tt.query)
+			}
+			if !tt.results && m.search == nil && m.cursor != tt.cursor {
+				t.Errorf("cursor %d, want %d", m.cursor, tt.cursor)
+			}
+			if tt.footer != "" && !strings.Contains(footerLine(m), tt.footer) {
+				t.Errorf("footer %q lacks %q", footerLine(m), tt.footer)
+			}
+		})
+	}
+}
+
+func TestHiddenResultsStillTakeTheirAnswers(t *testing.T) {
+	m, _ := searchable(t)
+	m = searchRail(t, m, "brew")
+	m = press(t, typeQuery(t, press(t, m, "n"), "yq"), "enter")
+	st := m.search
+	st.busy, st.answered = true, map[string]bool{}
+	m = press(t, m, "n")
+	m = update(t, m, searchMsg{scope: st.scope, gen: st.gen, manager: "brew",
+		pkgs: []provider.Package{{Source: "brew", Name: "late-arrival", Latest: "1.0"}}})
+	m = press(t, m, "n")
+	if !m.inResults() || m.searchWorking() || !slices.ContainsFunc(m.search.rows, func(p provider.Package) bool { return p.Name == "late-arrival" }) {
+		t.Errorf("an answer that came while hidden is missing: %+v", m.search)
+	}
+}
+
+func TestHiddenResultsForgetARemovedPackage(t *testing.T) {
+	m, _ := searchable(t)
+	m = searchRail(t, m, "brew")
+	m = press(t, typeQuery(t, press(t, m, "n"), "yq"), "enter")
+	yq := m.search.rows[slices.IndexFunc(m.search.rows, func(p provider.Package) bool { return p.Name == "yq" })]
+	m = update(t, m, installedMsg{provider: "brew", name: "yq", version: "0.2.94"})
+	if m.isCandidate(yq) {
+		t.Fatal("yq was just installed, so it is not a candidate")
+	}
+	m = press(t, m, "n")
+	m = update(t, m, installedMsg{provider: "brew", name: "yq", removed: true})
+	m = press(t, m, "n")
+	if !m.isCandidate(yq) {
+		t.Error("yq still reads as installed after its removal")
 	}
 }

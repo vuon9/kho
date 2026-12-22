@@ -315,6 +315,8 @@ type model struct {
 	imgGen    int
 	imgAsk    image.Asker
 	pulling   *pullPlan
+	// shelved holds results n hid, by rail row, until esc ends them or kho quits.
+	shelved map[string]*searchState
 	// pulledImg is the image a Docker Hub pull just fetched, selected once it lists.
 	pulledImg   string
 	imgStatuses map[string]int
@@ -827,6 +829,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil && !msg.removed {
 			m.gotInstalled(msg)
 		}
+		if msg.err == nil && msg.removed {
+			m.forgetInstalls()
+		}
 		if msg.err == nil && msg.removed && msg.provider == "skills" && m.walk != nil && m.walk.current().Name == msg.name {
 			m.walk.removed++
 			m.nextInWalk()
@@ -834,7 +839,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil && msg.pulled {
 			m.pulledImg = image.Parse(msg.name).Canonical()
 			if m.hubResults() {
-				m.closeSearch()
+				m.hideSearch()
 			}
 		}
 		cmds = append(cmds, m.relist(msg.provider))
@@ -1531,9 +1536,9 @@ func (m *model) openReleasePage() tea.Cmd {
 func (m *model) clamp() {
 	m.clampHistory()
 	m.keepRail()
-	// Search belongs to the rail row it was opened on: a row switch drops it.
+	// Search belongs to the rail row it was opened on: a row switch puts it away.
 	if m.search != nil && m.search.scope != m.curRow().key {
-		m.search = nil
+		m.stashSearch()
 	}
 	m.cursor = max(min(m.cursor, m.rowLen()-1), 0)
 	l := m.layout()
