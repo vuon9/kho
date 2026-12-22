@@ -361,7 +361,7 @@ footer { padding: 34px 0 46px; }
       <div>
         <p class="lede">Install, update and audit everything on your machine and in your project. <b>Every advisory names the version and the command that clears it.</b></p>
         <div class="actions">
-          <a class="btn solid" href="https://github.com/vuon9/kho/releases/latest">Download latest release <span aria-hidden="true">↓</span></a>
+          <a class="btn solid" href="https://github.com/vuon9/kho/releases/latest" data-track="download_latest_release">Download latest release <span aria-hidden="true">↓</span></a>
         </div>
       </div>
 
@@ -372,21 +372,21 @@ footer { padding: 34px 0 46px; }
               <button id="tab-brew" role="tab" type="button" aria-selected="true" aria-controls="panel-brew"><img src="assets/sources/homebrew.svg" alt="" width="15" height="15">Homebrew</button>
               <button id="tab-go" role="tab" type="button" aria-selected="false" aria-controls="panel-go" tabindex="-1"><img src="assets/sources/go.svg" alt="" width="15" height="15">Go</button>
             </div>
-            <a class="releases" href="https://github.com/vuon9/kho/releases/latest">All releases <span aria-hidden="true">→</span></a>
+            <a class="releases" href="https://github.com/vuon9/kho/releases/latest" data-track="open_all_releases">All releases <span aria-hidden="true">→</span></a>
           </div>
           <div class="install-body">
             <div id="panel-brew" role="tabpanel" aria-labelledby="tab-brew">
               <div class="cmd">
                 <pre><span class="p">$</span> brew trust vuon9/tap
 <span class="p">$</span> brew install --cask vuon9/tap/kho</pre>
-                <button class="copy" type="button" aria-label="Copy the Homebrew commands" data-copy="brew trust vuon9/tap&#10;brew install --cask vuon9/tap/kho">Copy</button>
+                <button class="copy" type="button" aria-label="Copy the Homebrew commands" data-track="copy_homebrew" data-copy="brew trust vuon9/tap&#10;brew install --cask vuon9/tap/kho">Copy</button>
               </div>
               <p class="note">macOS and Linux, from the tap.</p>
             </div>
             <div id="panel-go" role="tabpanel" aria-labelledby="tab-go" hidden>
               <div class="cmd">
                 <pre><span class="p">$</span> go install github.com/vuon9/kho@latest</pre>
-                <button class="copy" type="button" aria-label="Copy the Go command" data-copy="go install github.com/vuon9/kho@latest">Copy</button>
+                <button class="copy" type="button" aria-label="Copy the Go command" data-track="copy_go" data-copy="go install github.com/vuon9/kho@latest">Copy</button>
               </div>
               <p class="note">Go 1.27 or later builds it from source.</p>
             </div>
@@ -472,14 +472,14 @@ footer { padding: 34px 0 46px; }
         <h2>Built for <em>agents</em></h2>
         <div class="term">
           <pre><span class="p">$</span> npx skills add vuon9/kho --skill use-kho -g</pre>
-          <button class="copy dark" type="button" aria-label="Copy the skill install command" data-copy="npx skills add vuon9/kho --skill use-kho -g">Copy</button>
+          <button class="copy dark" type="button" aria-label="Copy the skill install command" data-track="copy_skill" data-copy="npx skills add vuon9/kho --skill use-kho -g">Copy</button>
         </div>
       </div>
       <div>
         <p class="prompt-label">Ask your agent</p>
         <div class="prompt-box">
           <p>With the use-kho skill, set up a task that runs kho check every morning at 9 on this machine. Send me what it finds, with a fix for each finding. Never change anything from the task; I'll approve updates in a conversation.</p>
-          <button class="copy" type="button" aria-label="Copy the prompt" data-copy="With the use-kho skill, set up a task that runs kho check every morning at 9 on this machine. Send me what it finds, with a fix for each finding. Never change anything from the task; I'll approve updates in a conversation.">Copy</button>
+          <button class="copy" type="button" aria-label="Copy the prompt" data-track="copy_agent_prompt" data-copy="With the use-kho skill, set up a task that runs kho check every morning at 9 on this machine. Send me what it finds, with a fix for each finding. Never change anything from the task; I'll approve updates in a conversation.">Copy</button>
         </div>
       </div>
     </div>
