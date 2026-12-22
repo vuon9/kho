@@ -1408,6 +1408,8 @@ func homeURL(p provider.Package) string {
 		return p.Homepage
 	case p.Repo != "":
 		return repoURL(p.Repo)
+	case provider.OffRegistry(p):
+		return ""
 	}
 	switch provider.Ecosystem(p) {
 	case vuln.NPM:
@@ -1416,6 +1418,10 @@ func homeURL(p provider.Package) string {
 		return "https://pypi.org/project/" + p.Name + "/"
 	case vuln.Go:
 		return "https://pkg.go.dev/" + p.Origin
+	case vuln.CratesIO:
+		return "https://crates.io/crates/" + p.Name
+	case vuln.RubyGems:
+		return "https://rubygems.org/gems/" + p.Name
 	}
 	return ""
 }

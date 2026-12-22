@@ -54,7 +54,7 @@ func parseNpmList(data []byte) ([]Package, error) {
 	}
 	var pkgs []Package
 	for name, d := range ls.Dependencies {
-		p := Package{Source: "npm", Name: name, Version: d.Version, Origin: "npmjs.com"}
+		p := Package{Source: "npm", Name: name, Version: d.Version, Origin: npmOrigin}
 		for dep, n := range d.Dependencies {
 			p.Deps = append(p.Deps, Dep{Name: dep, Version: n.Version, Direct: true})
 		}
@@ -174,7 +174,7 @@ func parseNpmSearch(data []byte, limit int) ([]Package, error) {
 	var pkgs []Package
 	for _, r := range rows {
 		pkgs = append(pkgs, Package{Source: "npm", Name: r.Name, Latest: r.Version, Desc: r.Description,
-			Homepage: r.Links.Homepage, Repo: githubRepo(r.Links.Repository), Origin: "npmjs.com"})
+			Homepage: r.Links.Homepage, Repo: githubRepo(r.Links.Repository), Origin: npmOrigin})
 	}
 	return pkgs, nil
 }
@@ -206,7 +206,7 @@ func (Npm) Find(ctx context.Context, source, name string) (Package, error) {
 		doc.Name = name
 	}
 	return Package{Source: "npm", Name: doc.Name, Latest: doc.DistTags.Latest, Desc: doc.Description,
-		Homepage: doc.Homepage, Repo: githubRepo(repositoryURL(doc.Repository)), Origin: "npmjs.com"}, nil
+		Homepage: doc.Homepage, Repo: githubRepo(repositoryURL(doc.Repository)), Origin: npmOrigin}, nil
 }
 
 // npm's repository field is a URL or an object with a url.

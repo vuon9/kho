@@ -2,6 +2,7 @@ package provider
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -85,7 +86,7 @@ func ProviderOf(p Package) string {
 }
 
 func All() []Provider {
-	return []Provider{Brew{}, Npm{}, Composer{}, Pipx{}, Uv{}, GoBin{}, Mise{}, Skills{}, Dpkg{}, Dnf{}}
+	return []Provider{Brew{}, Npm{}, Bun{}, Pnpm{}, Yarn{}, Composer{}, Pipx{}, Uv{}, GoBin{}, Cargo{}, Gem{}, Mise{}, Skills{}, Dpkg{}, Dnf{}}
 }
 
 // A provider that is left out of a scan reads as "nothing installed", which hides the packages it would have
@@ -128,11 +129,33 @@ func run(ctx context.Context, name string, args ...string) (out []byte, err erro
 // runEnv is run with extra environment variables, such as a C locale so a
 // tool's machine-readable output does not depend on the user's language.
 func runEnv(ctx context.Context, env []string, name string, args ...string) (out []byte, err error) {
+	return runIn(ctx, "", env, name, args...)
+}
+
+// Some tools run code the current folder names: rustup a toolchain from
+// rust-toolchain.toml, Yarn a script from .yarnrc, pnpm a .pnpmfile.cjs. kho
+// may be opened on a folder nobody has vetted, so those tools start at home.
+func startDir() string {
+	return cmp.Or(homeDir(), "/")
+}
+
+func runHome(ctx context.Context, name string, args ...string) ([]byte, error) {
+	home := startDir()
+	return runIn(ctx, home, []string{"PWD=" + home}, name, args...)
+}
+
+func homeCommand(name string, args ...string) *exec.Cmd {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = startDir()
+	return cmd
+}
+
+func runIn(ctx context.Context, dir string, env []string, name string, args ...string) (out []byte, err error) {
 	start := time.Now()
 	defer func() { Record(append([]string{name}, args...), time.Since(start), err) }()
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), env...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
 	var exit *exec.ExitError

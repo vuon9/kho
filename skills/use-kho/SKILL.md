@@ -1,11 +1,11 @@
 ---
 name: use-kho
-description: "Use when the user asks whether their machine or a project is safe, what has known vulnerabilities or failed audits, what is outdated, or to find, install, upgrade, downgrade, fix or uninstall a package from Homebrew, npm, Composer, pipx, uv, go install, mise, dpkg, dnf or the skills CLI. Drives the kho CLI, which reports as JSON and changes nothing without --yes."
+description: "Use when the user asks whether their machine or a project is safe, what has known vulnerabilities or failed audits, what is outdated, or to find, install, upgrade, downgrade, fix or uninstall a package from Homebrew, npm, bun, pnpm, yarn, Composer, pipx, uv, Cargo, RubyGems, go install, mise, dpkg, dnf or the skills CLI. Drives the kho CLI, which reports as JSON and changes nothing without --yes."
 ---
 
 # Use kho
 
-kho lists every package on this machine (Homebrew, npm and Composer globals, pipx, uv tools, `go install` binaries, mise, Debian and Ubuntu dpkg packages, Fedora dnf packages, agent skills) and what a project's lockfiles pin. It checks them against OSV, Homebrew's own scanner, skills.sh audits and, for mise, endoflife.date release lines. You run its JSON commands and report. The user decides every change.
+kho lists every package on this machine (Homebrew, npm, bun, pnpm, yarn and Composer globals, pipx, uv tools, `cargo install` crates, Ruby gems, `go install` binaries, mise, Debian and Ubuntu dpkg packages, Fedora dnf packages, agent skills) and what a project's lockfiles pin. It checks them against OSV, Homebrew's own scanner, skills.sh audits and, for mise, endoflife.date release lines. You run its JSON commands and report. The user decides every change.
 
 ## Rules
 
@@ -45,7 +45,7 @@ The report:
 - `coverage[]`: one tally per source: `source`, `total`, `checked`, and `gaps[]` with a `count` and `reason`. A cask has checked 0 because Homebrew scans formulae only; a mise tool endoflife.date does not list is a gap. `checked` means the source had an answer path for that package, not that it found it safe.
 - `notCovered[]`: the gaps as readable lines, counted by source, such as `cask: 2 of 2 packages not covered (Homebrew scans formulae, not casks)`. It is generated from `coverage`.
 - `errors`: keyed by what failed. A manager's name when it could not be listed, `<manager> latest` when only its latest versions are unknown, and `osv`, `brew vulns`, `skills audit` or `mise lifecycle` for a failed lookup.
-- `complete`: always the whole scan. It is false whenever `skipped` or `errors` is non-empty, or a package could have been checked but was not. Permanent gaps that no scan can close, such as casks, Fedora, a mise tool endoflife.date does not list, or a skill with no repository, stay in `coverage` and `notCovered` but do not make `complete` false. `--require-complete=a,b` scopes only the exit decision: the JSON `complete` stays global, while a gap or failure in a named source exits 4.
+- `complete`: always the whole scan. It is false whenever `skipped` or `errors` is non-empty, or a package could have been checked but was not. Permanent gaps that no scan can close, such as casks, Fedora, a crate or a bun, pnpm or yarn package installed from git or a folder, a mise tool endoflife.date does not list, or a skill with no repository, stay in `coverage` and `notCovered` but do not make `complete` false. `--require-complete=a,b` scopes only the exit decision: the JSON `complete` stays global, while a gap or failure in a named source exits 4.
 
 `kho show pipx/bramble --json` gives one package with every advisory. `kho list` prints every package as JSON without security checks. `kho version` prints the version, `kho help` every command.
 
@@ -58,9 +58,9 @@ kho check --project --prod-only --json       # dev dependencies stay out of the 
 kho check --project --require-images --json  # 4 when an image could not be resolved
 ```
 
-kho parses `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `go.mod`, `uv.lock`, `poetry.lock`, pinned `requirements*.txt` and `Cargo.lock` itself, four folders deep, and never runs the project's tools. Check a deeper folder directly. `--require` is for the machine only. With `--project`, `--require-complete` takes no source list.
+kho parses `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `go.mod`, `uv.lock`, `poetry.lock`, pinned `requirements*.txt`, `Cargo.lock` and `Gemfile.lock` itself, four folders deep, and never runs the project's tools. Check a deeper folder directly. `--require` is for the machine only. With `--project`, `--require-complete` takes no source list.
 
-- Each finding adds `lockfile`, `dev`, and `via`, the chain of packages that pulls it in. Its `fix` is the project's own command, run in that lockfile's folder (`npm update qs`). Never use `kho install` for a project dependency.
+- Each finding adds `lockfile`, `dev`, and `via`, the chain of packages that pulls it in. Its `fix` is the project's own command, run in that lockfile's folder (`npm update qs`). Never use `kho install` for a project dependency. `Gemfile.lock` does not say which gems are for development, so none has `dev` and `--prod-only` keeps them all.
 - `project.lockfiles[]` lists what was read. A manifest with no lockfile, a lockfile that failed, a folder too deep, or a scan that stopped early sets `complete: false` and is named in `notCovered` or `errors`. Under `--require-complete` these, or no lockfiles at all, exit 4.
 - `images[]` covers every `FROM` in Dockerfiles and `image:` in compose files, with `state`, `presence` (`local`, `missing`, `unknown`), `upstream`, `eol`, `file` and `line`. kho never pulls an image or reads inside one, so a state is not a vulnerability claim. `eol` or `gone` puts the project at risk; `stale` is only a hint unless `--require-images` is set. A reference chosen at build time is `unresolved` and names its variable.
 
@@ -85,7 +85,7 @@ kho search "http client" --source uv  # a keyword, an exact name, or a pypi.org 
 kho search redis --source docker      # images on Docker Hub, alone, never mixed with package sources
 ```
 
-The query joins its arguments and needs at least 2 characters. Sources are brew, cask, npm, composer, pipx, uv, go and skills; mise, dpkg and dnf can't search yet. A skill query can be an `owner/repo/skill` path. Without `--source`, every package source is asked in parallel, and Docker Hub is not. A source that fails is named on stderr and in `errors`; the exit is 0 when any source answered, 1 when none did.
+The query joins its arguments and needs at least 2 characters. Sources are brew, cask, npm, composer, pipx, uv, cargo, gem, go and skills. bun, pnpm and yarn take an exact name, and only when `--source` names them; mise, dpkg and dnf can't search yet. A skill query can be an `owner/repo/skill` path. Without `--source`, every package source is asked in parallel, and Docker Hub is not. A source that fails is named on stderr and in `errors`; the exit is 0 when any source answered, 1 when none did.
 
 The JSON is `{"query","results","notSearched","skipped","errors"}`. Each result has `source`, `name`, `version` (empty), `latest`, and when known `desc`, `homepage`, `repo` and `origin`.
 
@@ -104,7 +104,7 @@ One package at a time:
 
 A version published less than 3 days ago still installs, but `notes` says how old it is (on stderr without `--json`): no advisory yet is weak evidence for it, so offer an older version or a wait. `publish date unknown` means kho could not tell, not that the version is old. `published` is the date, left out when unknown. For Go it is the commit's date. Dependencies' ages are not checked.
 
-kho refuses pinned packages, versions the registry never published, older Homebrew versions and older skill commits. A Go tool on a new major lives at a new module path (`example.com/tool/v2`). The refusal names that path, and with the user's yes the fix is `go install <that path>/cmd/<tool>@<version>`.
+kho refuses pinned packages, versions the registry never published, older Homebrew versions, older skill commits, gems older than the one installed, and any version of a crate or a bun, pnpm or yarn package that was not installed from its registry. gem keeps old versions beside the new one, and kho checks only the newest. A Go tool on a new major lives at a new module path (`example.com/tool/v2`). The refusal names that path, and with the user's yes the fix is `go install <that path>/cmd/<tool>@<version>`.
 
 ## Remove
 
@@ -118,5 +118,5 @@ kho remove brew/anvil --yes --force   # Homebrew formulae only: adds --ignore-de
 
 - The JSON is `{"package","version","command","ran","error","notes"}` for every outcome. `error` means the manager failed, and exits 1. A package that is not installed also exits 1, and kho names the manager that does have it.
 - When another package needs this one, `notes` warns first: the manager may refuse, or, with `--force`, what breaks.
-- Refused: `go` binaries (delete the file), skills (`npx skills remove`), and project dependencies. `mise` removes the listed version but leaves `mise.toml`, so mise may install it again.
+- Refused: `go` binaries (delete the file), gems that come with Ruby, skills (`npx skills remove`), and project dependencies. `mise` removes the listed version but leaves `mise.toml`, so mise may install it again.
 - kho never edits a project's files. Composer's global `composer.json` is the one file a manager rewrites.

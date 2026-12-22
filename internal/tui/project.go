@@ -108,7 +108,7 @@ func (m *model) gotProjectLatest(msg projectLatestMsg) {
 
 var lockfileOf = map[string]string{
 	"npm": "package-lock.json", "composer": "composer.lock", "uv": "uv.lock",
-	"poetry": "poetry.lock", "cargo": "Cargo.lock",
+	"poetry": "poetry.lock", "cargo": "Cargo.lock", "gem": "Gemfile.lock",
 }
 
 // The lockfile each bare manifest is missing is stamped too, so creating one counts.

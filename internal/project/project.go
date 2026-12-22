@@ -249,6 +249,15 @@ func detect(dir, rel string, files, above map[string]bool) ([]Lockfile, map[stri
 	case files["Cargo.toml"] && !above["cargo"]:
 		add("Cargo.toml", "cargo", noLock("cargo generate-lockfile"))
 	}
+
+	gemLock := firstOf(files, "Gemfile.lock", "gems.locked")
+	switch gemfile := firstOf(files, "Gemfile", "gems.rb"); {
+	case gemLock != "":
+		add(gemLock, "gem", "")
+		locked["gem"] = true
+	case gemfile != "" && !above["gem"]:
+		add(gemfile, "gem", noLock("bundle lock"))
+	}
 	return out, locked
 }
 
@@ -300,6 +309,7 @@ var readers = map[string]func(dir, name string) ([]provider.Package, error){
 	"poetry":   readPoetry,
 	"pip":      readRequirements,
 	"cargo":    readCargo,
+	"gem":      readGemfileLock,
 }
 
 func readLockfile(root, rel, manager string) Lockfile {
@@ -546,6 +556,8 @@ func FixCommand(p provider.Package, version string) string {
 			return "cargo add " + p.Name + "@" + version
 		}
 		return "cargo update -p " + p.Name + "@" + p.Version + " --precise " + version
+	case "gem":
+		return "bundle update --conservative " + p.Name
 	}
 	return ""
 }
