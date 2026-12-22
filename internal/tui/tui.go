@@ -73,7 +73,8 @@ func serve(m tea.Model, sigs <-chan os.Signal, stderr io.Writer, opts ...tea.Pro
 		for s := range sigs {
 			if s == syscall.SIGHUP {
 				hung.Store(true)
-				p.Quit()
+				// p.Quit does nothing before Run has started, which would lose the hangup.
+				p.Send(tea.Quit())
 			}
 		}
 	}()
