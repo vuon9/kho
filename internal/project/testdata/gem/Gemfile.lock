@@ -1,0 +1,43 @@
+GIT
+  remote: https://git.example.com/acme/ledger.git
+  revision: 0123456789abcdef0123456789abcdef01234567
+  specs:
+    ledger (2.4.0)
+      tinyhash (>= 0.4)
+
+PATH
+  remote: engines/shop
+  specs:
+    shop (0.1.0)
+      palette
+
+GEM
+  remote: https://rubygems.org/
+  specs:
+    byteview (0.3.0)
+    inkpot (3.1.0-arm64-darwin)
+      byteview (~> 0.3)
+    inkpot (3.1.0-x86_64-linux)
+      byteview (~> 0.3)
+    left-trim (1.2.3)
+    palette (1.2.0.rc1)
+    tinyhash (0.4.1)
+
+PLATFORMS
+  arm64-darwin
+  x86_64-linux
+
+DEPENDENCIES
+  inkpot (= 3.1.0)
+  ledger!
+  left-trim
+  shop!
+
+CHECKSUMS
+  byteview (0.3.0) sha256=00
+
+RUBY VERSION
+   ruby 3.4.1p0
+
+BUNDLED WITH
+   2.6.2

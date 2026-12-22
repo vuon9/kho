@@ -172,6 +172,16 @@ func TestInstallNewCmd(t *testing.T) {
 			err: "Homebrew can only install the newest version, 1.2.3"},
 		{id: "a scoped npm package", pkg: Package{Source: "npm", Name: "@scope/tool", Latest: "1.2.3"}, version: "1.2.3",
 			args: []string{"npm", "install", "-g", "@scope/tool@1.2.3"}},
+		{id: "a bun global", pkg: Package{Source: "bun", Name: "@scope/tool"}, version: "1.2.3",
+			args: []string{"bun", "add", "-g", "@scope/tool@1.2.3"}},
+		{id: "a pnpm global", pkg: Package{Source: "pnpm", Name: "tool"}, version: "1.2.3",
+			args: []string{"pnpm", "add", "-g", "tool@1.2.3"}},
+		{id: "a yarn global", pkg: Package{Source: "yarn", Name: "tool"}, version: "1.2.3",
+			args: []string{"yarn", "global", "add", "tool@1.2.3"}},
+		{id: "a crate", pkg: Package{Source: "cargo", Name: "tidyup"}, version: "0.2.0",
+			args: []string{"cargo", "install", "tidyup@0.2.0"}},
+		{id: "a gem", pkg: Package{Source: "gem", Name: "inkpot"}, version: "3.1.0",
+			args: []string{"gem", "install", "inkpot", "-v", "3.1.0"}},
 		{id: "a pipx tool", pkg: Package{Source: "pipx", Name: "bramble", Latest: "2.0.0"}, version: "2.0.0",
 			args: []string{"pipx", "install", "bramble==2.0.0"}},
 		{id: "a uv tool", pkg: Package{Source: "uv", Name: "ruff", Latest: "0.5.0"}, version: "0.5.0",
@@ -218,10 +228,10 @@ func TestSearchCapabilities(t *testing.T) {
 		}
 		return out
 	}
-	if got, want := names(Searchers(All())), []string{"brew", "npm", "composer", "pipx", "uv", "go", "skills"}; !reflect.DeepEqual(got, want) {
+	if got, want := names(Searchers(All())), []string{"brew", "npm", "composer", "pipx", "uv", "go", "cargo", "gem", "skills"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("searchers %v, want %v", got, want)
 	}
-	if got, want := names(Finders(All())), []string{"brew", "npm", "composer", "pipx", "uv", "go", "skills"}; !reflect.DeepEqual(got, want) {
+	if got, want := names(Finders(All())), []string{"brew", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "go", "cargo", "gem", "skills"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("finders %v, want %v", got, want)
 	}
 	if p := ProviderNamed(All(), "uv"); p == nil || p.Name() != "uv" {

@@ -127,7 +127,7 @@ func (m *model) askRemove() {
 	}
 	lines := []string{bold().Render(p.Name) + "  " + p.Version, ""}
 	if p.Dependency {
-		lines = append(lines, yellow().Render("⚠ another installed package needs it, so Homebrew may refuse"), "")
+		lines = append(lines, yellow().Render("⚠ another installed package needs it, so "+provider.ProviderOf(p)+" may refuse"), "")
 	}
 	lines = append(lines, faint().Render("runs  ")+strings.Join(cmd.Args, " "), "", accent().Render("y")+faint().Render(" remove it   ")+accent().Render("n")+faint().Render(" cancel"))
 	title := "🗑 Remove " + p.Name

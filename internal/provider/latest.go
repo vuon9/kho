@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -16,9 +15,33 @@ const (
 	npmRegistry = "https://registry.npmjs.org"
 	pypiSite    = "https://pypi.org"
 	goProxy     = "https://proxy.golang.org"
+	cratesAPI   = "https://crates.io/api/v1/crates"
+	gemsSite    = "https://rubygems.org"
 )
 
+// Where a package came from when its manager's own registry served it.
+const (
+	npmOrigin    = "npmjs.com"
+	cratesOrigin = "crates.io"
+	gemsOrigin   = "rubygems.org"
+)
+
+// OffRegistry is true for a package installed from git, a folder, a URL or
+// under an alias. The registry's package of that name can be a different one.
+func OffRegistry(p Package) bool {
+	switch p.Source {
+	case "cargo":
+		return p.Origin != "" && p.Origin != cratesOrigin
+	case "bun", "pnpm", "yarn":
+		return p.Origin != "" && p.Origin != npmOrigin
+	}
+	return false
+}
+
 func latestURL(p Package) string {
+	if OffRegistry(p) {
+		return ""
+	}
 	switch Ecosystem(p) {
 	case vuln.NPM:
 		return npmRegistry + "/-/package/" + segments(p.Name) + "/dist-tags"
@@ -30,7 +53,9 @@ func latestURL(p Package) string {
 			return goProxy + "/" + m + "/@latest"
 		}
 	case vuln.CratesIO:
-		return "https://crates.io/api/v1/crates/" + url.PathEscape(p.Name)
+		return crateURL(p.Name)
+	case vuln.RubyGems:
+		return gemsSite + "/api/v1/versions/" + url.PathEscape(p.Name) + "/latest.json"
 	case vuln.Packagist:
 		return packagistURL(p.Name)
 	}
@@ -59,6 +84,9 @@ func packagistURL(name string) string {
 // Project packages use it, since kho never runs a project's own tools.
 func RegistryLatest(ctx context.Context, p Package) (string, error) {
 	u := latestURL(p)
+	if OffRegistry(p) {
+		return "", fmt.Errorf("installed from %s", p.Origin)
+	}
 	if u == "" {
 		return "", fmt.Errorf("no registry for %s", p.Source)
 	}
@@ -73,13 +101,13 @@ func RegistryLatest(ctx context.Context, p Package) (string, error) {
 		return goProxyLatest(ctx, p.Origin)
 	case vuln.CratesIO:
 		// crates.io refuses requests that don't say who is asking.
-		var c struct {
-			Crate struct {
-				MaxStableVersion string `json:"max_stable_version"`
-			} `json:"crate"`
-		}
-		err := getJSON(ctx, u, http.Header{"User-Agent": {"kho (https://github.com/vuon9/kho)"}}, &c)
+		var c crateDoc
+		err := getJSON(ctx, u, khoHeader, &c)
 		return c.Crate.MaxStableVersion, err
+	case vuln.RubyGems:
+		var g struct{ Version string }
+		err := getJSON(ctx, u, nil, &g)
+		return g.Version, err
 	case vuln.Packagist:
 		var raw json.RawMessage
 		if err := getJSON(ctx, u, nil, &raw); err != nil {
@@ -153,6 +181,10 @@ func RegistryVersions(ctx context.Context, p Package) ([]Release, error) {
 		return GoBin{}.Versions(ctx, p)
 	case vuln.Packagist:
 		return Composer{}.Versions(ctx, p)
+	case vuln.CratesIO:
+		return crateVersions(ctx, p.Name)
+	case vuln.RubyGems:
+		return gemVersions(ctx, p.Name)
 	}
 	return nil, fmt.Errorf("kho has no version list for %s packages yet", p.Source)
 }

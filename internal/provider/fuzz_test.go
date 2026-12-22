@@ -9,6 +9,7 @@ func FuzzParsers(f *testing.F) {
 	f.Add([]byte(`{"formulae":[],"casks":[]}`))
 	f.Add([]byte(`[]`))
 	f.Add([]byte(`not json`))
+	f.Add([]byte("Gem (default: 1.0.0)\nGem Gem-1.0.0\n  Gem (>= 0)\n"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		_, _ = parseNpmList(data)
 		_, _ = parseBrew(data)
@@ -18,5 +19,7 @@ func FuzzParsers(f *testing.F) {
 		_, _ = parseNpmOutdated(data)
 		_, _ = parseNpmSearch(data, 10)
 		_, _ = ParseBrewVulns(data)
+		_ = parseCargoList(string(data))
+		_ = parseGems(string(data), string(data))
 	})
 }

@@ -13,7 +13,7 @@ func Ecosystem(p Package) string {
 		return p.OSVEcosystem
 	}
 	switch p.Source {
-	case "npm":
+	case "npm", "bun", "pnpm", "yarn":
 		return vuln.NPM
 	case "pipx", "uv", "poetry", "pip":
 		return vuln.PyPI
@@ -23,6 +23,8 @@ func Ecosystem(p Package) string {
 		return vuln.Packagist
 	case "cargo":
 		return vuln.CratesIO
+	case "gem":
+		return vuln.RubyGems
 	}
 	return ""
 }
@@ -71,6 +73,9 @@ func Coverage(p Package) string {
 	if p.Source == "dpkg" && p.OSVEcosystem == "" {
 		return "OSV has no ecosystem for this distribution release"
 	}
+	if OffRegistry(p) {
+		return "installed from git, a folder, a URL or an alias, not the registry"
+	}
 	if p.Source == "dnf" {
 		return "OSV has no Fedora ecosystem"
 	}
@@ -88,17 +93,23 @@ func Released(v string) bool {
 
 func Query(p Package) (vuln.Query, bool) {
 	eco := Ecosystem(p)
-	if eco == "" || !Released(p.Version) || eco == vuln.Packagist && composerBranch(p.Version) {
+	if eco == "" || !Released(p.Version) || OffRegistry(p) || eco == vuln.Packagist && composerBranch(p.Version) {
 		return vuln.Query{}, false
 	}
 	return vuln.Query{Ecosystem: eco, Name: OSVName(p), Version: p.Version}, true
 }
 
-// kho asks about the dependencies known without extra work: npm's direct
-// dependencies and every module built into a Go binary. Composer lists its
-// dependencies as packages of their own, which are asked about directly.
+// kho asks about the dependencies known without extra work: the direct
+// dependencies of npm, bun, pnpm and yarn globals and every module built into
+// a Go binary. Composer and gem list their dependencies as packages of their
+// own, which are asked about directly.
 func DepQuery(p Package, d Dep) (vuln.Query, bool) {
-	if p.Source != "npm" && p.Source != "go" || !Released(d.Version) {
+	switch p.Source {
+	case "npm", "bun", "pnpm", "yarn", "go":
+	default:
+		return vuln.Query{}, false
+	}
+	if !Released(d.Version) {
 		return vuln.Query{}, false
 	}
 	return vuln.Query{Ecosystem: Ecosystem(p), Name: d.Name, Version: d.Version}, true
