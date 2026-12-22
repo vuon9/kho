@@ -362,6 +362,8 @@ func (m model) footer() string {
 		line = keys("enter", "close")
 	case pop == popDep:
 		line = keys("↑↓", "scroll", "drag", "select and copy", "c", "copy all", "esc", "close")
+	case pop == popConfirm && m.confirm.skill != nil && m.canScanDeeper(*m.confirm.skill):
+		line = keys("y", "yes", "n", "no", "d", "scan deeper")
 	case pop == popConfirm && m.confirm.run != nil:
 		line = keys("y", "yes", "n", "no")
 	case pop == popConfirm:

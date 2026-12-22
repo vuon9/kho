@@ -28,6 +28,9 @@ type confirm struct {
 	title string
 	lines []string
 	run   tea.Cmd
+	// skill is set while the dialog offers a new skill, whose checks may still
+	// be coming in.
+	skill *provider.Package
 }
 
 type installedMsg struct {

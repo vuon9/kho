@@ -147,6 +147,24 @@ type docMsg struct {
 	err error
 }
 
+type skillAuditMsg struct {
+	key   string
+	asked map[string][]string
+	got   map[string]vuln.SkillAudit
+	err   error
+}
+
+type repoAgeMsg struct {
+	repo    string
+	created time.Time
+	err     error
+}
+
+type scriptScanMsg struct {
+	key   string
+	notes []provider.SkillNote
+}
+
 type skillDocDueMsg struct {
 	gen int
 	key string
@@ -222,6 +240,9 @@ type model struct {
 	deps         map[string]*lazy[[]provider.Dep]
 	versions     map[string]*lazy[[]provider.Release]
 	docs         map[string]*lazy[provider.SkillDoc]
+	skillAudits  map[string]*lazy[map[string]vuln.SkillAudit]
+	repoAges     map[string]*lazy[time.Time]
+	scriptScans  map[string]*lazy[[]provider.SkillNote]
 	brewChecks   map[string]*lazy[brewCheck]
 	brewCheckFor string
 	brewCheckGen int
@@ -356,6 +377,8 @@ var (
 	scanFormula  = provider.ScanBrewFormula
 	fetchHistory = vuln.History
 	fetchAudits  = vuln.SkillAudits
+	repoCreated  = provider.RepoCreated
+	scanScripts  = provider.ScanSkillScripts
 )
 
 func newModel(ps []provider.Provider, dbPath string) model {
@@ -392,6 +415,9 @@ func (m *model) reset() {
 	m.deps = map[string]*lazy[[]provider.Dep]{}
 	m.versions = map[string]*lazy[[]provider.Release]{}
 	m.docs = map[string]*lazy[provider.SkillDoc]{}
+	m.skillAudits = map[string]*lazy[map[string]vuln.SkillAudit]{}
+	m.repoAges = map[string]*lazy[time.Time]{}
+	m.scriptScans = map[string]*lazy[[]provider.SkillNote]{}
 	m.brewChecks = map[string]*lazy[brewCheck]{}
 	m.advising = map[string]bool{}
 	m.picked = false
@@ -439,7 +465,8 @@ func (m model) scan() tea.Cmd {
 func (m model) working() bool {
 	return len(m.busy) > 0 || m.scanning > 0 || m.projBusy != "" || m.inst.running() || m.searchWorking() ||
 		m.imgBusy || m.anyOf(m.imgTagBusy) || m.anyOf(m.imgScanning) || m.anyOf(m.imgUsersBusy) || m.anyOf(m.advising) ||
-		loading(m.deps) || loading(m.versions) || loading(m.docs)
+		loading(m.deps) || loading(m.versions) || loading(m.docs) ||
+		loading(m.skillAudits) || loading(m.repoAges) || loading(m.scriptScans)
 }
 
 func loading[T any](set map[string]*lazy[T]) bool {
@@ -659,6 +686,18 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.gotFind(msg)
 	case docMsg:
 		m.docs[msg.key] = &lazy[provider.SkillDoc]{msg.doc, msg.err, true}
+		m.refreshSkillConfirm()
+	case skillAuditMsg:
+		m.skillAudits[msg.key] = &lazy[map[string]vuln.SkillAudit]{msg.got, msg.err, true}
+		m.db.MergeAudits(msg.asked, msg.got, msg.err, now())
+		m.save()
+		m.refreshSkillConfirm()
+	case repoAgeMsg:
+		m.repoAges[msg.repo] = &lazy[time.Time]{msg.created, msg.err, true}
+		m.refreshSkillConfirm()
+	case scriptScanMsg:
+		m.scriptScans[msg.key] = &lazy[[]provider.SkillNote]{msg.notes, nil, true}
+		m.refreshSkillConfirm()
 	case brewCheckDueMsg:
 		p, ok := m.current()
 		if !ok || !m.inResults() || !m.isCandidate(p) || p.Source != "brew" ||
@@ -677,11 +716,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.docs[msg.key] != nil {
 			break
 		}
-		m.docs[msg.key] = &lazy[provider.SkillDoc]{}
-		cmds = append(cmds, func() tea.Msg {
-			doc, err := provider.ReadRemoteSkill(context.Background(), p)
-			return docMsg{msg.key, doc, err}
-		})
+		cmds = append(cmds, m.checkSkill(p))
 	case miseLifeMsg:
 		if msg.gen != m.miseLifeGen {
 			break
@@ -961,7 +996,7 @@ func (m *model) reindex() {
 
 func (m model) audit(p provider.Package) (vuln.SkillAudit, bool) {
 	a, ok := m.db.Audits[vuln.AuditKey(p.Repo, p.Name)]
-	return a, ok
+	return a, ok && a.Worst() != ""
 }
 
 func (m *model) load() tea.Cmd {
@@ -1083,6 +1118,10 @@ func (m *model) press(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return c.run, false
 		case "n", "esc", "q":
 			m.confirm = nil
+		case "d":
+			if c.skill != nil && m.canScanDeeper(*c.skill) {
+				return m.scanDeeper(*c.skill), false
+			}
 		}
 		return nil, false
 	}

@@ -140,10 +140,10 @@ func searchable(t *testing.T) (model, *searchStack) {
 		skills: &catalogFake{
 			fake: fake{name: "skills"},
 			results: []provider.Package{
-				{Source: "skills", Name: "pdf", Desc: "1200 installs", Latest: provider.SkillNewest,
+				{Source: "skills", Name: "pdf", Desc: "1200 claimed installs", Latest: provider.SkillNewest,
 					Origin: "acme/skills", Repo: "acme/skills", Entry: "pdf", Path: skillDocDir(t, "pdf"),
 					Homepage: "https://www.skills.sh/acme/skills/pdf"},
-				{Source: "skills", Name: "pdf-tools", Desc: "800 installs", Latest: provider.SkillNewest,
+				{Source: "skills", Name: "pdf-tools", Desc: "800 claimed installs", Latest: provider.SkillNewest,
 					Origin: "acme/skills", Repo: "acme/skills", Entry: "pdf-tools", Path: skillDocDir(t, "pdf-tools"),
 					Homepage: "https://www.skills.sh/acme/skills/pdf-tools"},
 			},
@@ -1125,7 +1125,7 @@ func TestSkillsSearchAndInstall(t *testing.T) {
 	m = press(t, m, "enter")
 	sc = screen(m)
 	flat = strings.Join(strings.Fields(strings.ReplaceAll(sc, "│", "")), " ")
-	for _, want := range []string{"＋ Install pdf?", "installs the newest commit from acme/skills", "publish date unknown",
+	for _, want := range []string{"＋ Install pdf?", "installs the newest commit from acme/skills", "never audited on skills.sh", "repository created 2 years ago",
 		"runs npx -y skills add acme/skills --skill pdf -g -y --json"} {
 		if !strings.Contains(flat, want) && !strings.Contains(sc, want) {
 			t.Errorf("confirm lacks %q:\n%s", want, sc)
@@ -1284,5 +1284,44 @@ func TestBrewVersionsWithASpannedFinding(t *testing.T) {
 	}
 	if sc := screen(press(t, m, "a")); !strings.Contains(sc, "> 0.2.89") {
 		t.Errorf("Security does not say what follows the span:\n%s", sc)
+	}
+}
+
+func TestSkillChecksInTheInstallDialog(t *testing.T) {
+	m, _ := searchable(t)
+	fetchAudits = func(context.Context, map[string][]string) (map[string]vuln.SkillAudit, error) {
+		return map[string]vuln.SkillAudit{"acme/skills/pdf": {Gen: "safe", Socket: "critical", Snyk: "low"}}, nil
+	}
+	repoCreated = func(context.Context, string) (time.Time, error) { return time.Time{}, errors.New("down") }
+	m = openCandidate(t, m, "skills", "pdf", 0)
+	p, _ := m.current()
+	key := cacheKey(p)
+	m = update(t, m, docMsg{key: key, doc: provider.SkillDoc{Text: "Run scripts/a.mjs immediately.", Files: []string{"SKILL.md", "scripts/a.mjs"}}})
+	for _, want := range []string{"⚠ audits: Gen safe, Socket critical,", "⚠ repository age not checked: down"} {
+		if sc := screen(m); !strings.Contains(sc, want) {
+			t.Errorf("Info lacks %q:\n%s", want, sc)
+		}
+	}
+
+	m = press(t, m, "enter")
+	if sc := screen(m); !strings.Contains(sc, "⚠ SKILL.md tells your agent to run scripts/a.mjs right after install") || !strings.Contains(sc, "d scan deeper (recommended)") {
+		t.Errorf("the dialog lacks the warning or the scan:\n%s", sc)
+	}
+	m = press(t, m, "d")
+	if sc := screen(m); !strings.Contains(sc, "⚠ unpacks hidden code and runs it: scripts/a.mjs") || strings.Contains(sc, "scan deeper") || m.confirm == nil {
+		t.Errorf("the scan did not land in the open dialog:\n%s", sc)
+	}
+
+	delete(m.skillAudits, key)
+	m.refreshSkillConfirm()
+	if sc := screen(m); !strings.Contains(sc, "checking the skills.sh audits…") {
+		t.Errorf("a running check is not named:\n%s", sc)
+	}
+	m = update(t, m, skillAuditMsg{key: key, asked: map[string][]string{"acme/skills": {"pdf"}}, err: errors.New("skills.sh: down"), got: map[string]vuln.SkillAudit{}})
+	if sc := screen(m); !strings.Contains(sc, "⚠ audits not checked: skills.sh: down") {
+		t.Errorf("a late failure did not reach the open dialog:\n%s", sc)
+	}
+	if m = press(t, m, "n"); m.confirm != nil {
+		t.Error("n left the dialog open")
 	}
 }

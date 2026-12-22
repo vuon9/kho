@@ -108,7 +108,7 @@ func update(t *testing.T, m model, msg tea.Msg) model {
 			for _, c := range msg {
 				drain(c)
 			}
-		case depsMsg, versionsMsg, docMsg, skillDocDueMsg, brewCheckDueMsg, brewCheckMsg, openedMsg, scanMsg, brewScanMsg, historyMsg, auditMsg, installStartedMsg, outputMsg, installedMsg, linkedMsg, projectMsg, projectLatestMsg, imagesMsg, imageFactMsg, imageFactsDoneMsg, imageScanMsg, imageTagsMsg, imageRemoveMsg, imageUsersMsg, searchMsg, findMsg, pullPlanMsg, miseLifeMsg:
+		case depsMsg, versionsMsg, docMsg, skillDocDueMsg, skillAuditMsg, repoAgeMsg, scriptScanMsg, brewCheckDueMsg, brewCheckMsg, openedMsg, scanMsg, brewScanMsg, historyMsg, auditMsg, installStartedMsg, outputMsg, installedMsg, linkedMsg, projectMsg, projectLatestMsg, imagesMsg, imageFactMsg, imageFactsDoneMsg, imageScanMsg, imageTagsMsg, imageRemoveMsg, imageUsersMsg, searchMsg, findMsg, pullPlanMsg, miseLifeMsg:
 			tm, cmd = tm.Update(msg)
 			drain(cmd)
 		}
@@ -193,6 +193,10 @@ func loaded(t *testing.T) model {
 	}
 	fetchAudits = func(_ context.Context, bySource map[string][]string) (map[string]vuln.SkillAudit, error) {
 		return map[string]vuln.SkillAudit{"someone/skills/pathmaker": {Gen: "safe", Socket: "safe", Snyk: "medium"}}, nil
+	}
+	repoCreated = func(context.Context, string) (time.Time, error) { return clock.Add(-800 * 24 * time.Hour), nil }
+	scanScripts = func(context.Context, provider.Package, provider.SkillDoc) []provider.SkillNote {
+		return []provider.SkillNote{{Check: provider.CheckScripts, Level: provider.NoteWarn, Text: "unpacks hidden code and runs it: scripts/a.mjs"}}
 	}
 	scanBrew = func(context.Context) (vuln.BrewResult, error) { return brewScanResult, nil }
 	scanDnf = func(context.Context, []vuln.Query) (map[string][]string, map[string]vuln.Advisory, error) {
@@ -1292,7 +1296,7 @@ func TestHelp(t *testing.T) {
 		{"k scrolls back up", 40, []tea.Msg{key("?"), key("j"), key("j"), key("j"), key("k")}, 2, "", first, true},
 		{"the wheel scrolls it", 40, []tea.Msg{key("?"), wheel, wheel}, 2, "", first, true},
 		{"it opens at the top again", 40, []tea.Msg{key("?"), key("j"), key("j"), key("?"), key("?")}, 0, first, last, true},
-		{"a tall screen shows every key", 52, []tea.Msg{key("?"), key("j")}, 0, first + "|" + last, "", false},
+		{"a tall screen shows every key", 53, []tea.Msg{key("?"), key("j")}, 0, first + "|" + last, "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {

@@ -109,6 +109,13 @@ One package at a time:
 
 A version published less than 3 days ago still installs, but `notes` says how old it is (on stderr without `--json`): no advisory yet is weak evidence for it, so offer an older version or a wait. `publish date unknown` means kho could not tell, not that the version is old. `published` is the date, left out when unknown. For Go it is the commit's date. Dependencies' ages are not checked.
 
+A new skill's dry run also returns `checks[]`, with `check`, `level` (`warning`, `caution`, `ok` or `info`) and `text`. kho reads the skill and never runs it.
+
+- Show the user every `warning` and `caution`. They are signs, not proof, and `ok` is not proof of safety either. "Not checked" is never a pass.
+- After any `warning` or `caution`, run the dry run again with `--deep`, which reads every bundled script for hidden code.
+- With `--yes`, kho refuses a skill whose `SKILL.md` wants a script run right after install, that ships `node_modules`, or that hides code. Don't install it another way. Tell the user why, and that they can decide in the kho terminal app.
+- An installed skill's update is not checked this way.
+
 kho refuses pinned packages, versions the registry never published, older Homebrew versions, older skill commits, gems older than the one installed, and any version of a crate or a bun, pnpm or yarn package that was not installed from its registry. gem keeps old versions beside the new one, and kho checks only the newest. A Go tool on a new major lives at a new module path (`example.com/tool/v2`). The refusal names that path, and with the user's yes the fix is `go install <that path>/cmd/<tool>@<version>`.
 
 ### Everything at once

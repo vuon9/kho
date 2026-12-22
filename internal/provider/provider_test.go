@@ -603,7 +603,8 @@ func TestParsePipList(t *testing.T) {
 
 func TestReadSkill(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: pathmaker\ndescription: \"Plan big work\"\nmetadata:\n  nested: x\n---\n\n# Pathmaker\nBody text.\n"), 0o644)
+	const text = "---\nname: pathmaker\ndescription: \"Plan big work\"\nmetadata:\n  nested: x\n---\n\n# Pathmaker\nBody text.\n"
+	os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(text), 0o644)
 	os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Readme"), 0o644)
 	os.Mkdir(filepath.Join(dir, "scripts"), 0o755)
 	got, err := ReadSkill(Package{Path: dir})
@@ -614,6 +615,7 @@ func TestReadSkill(t *testing.T) {
 		Meta:   [][2]string{{"name", "pathmaker"}, {"description", "Plan big work"}, {"metadata", ""}},
 		Body:   "# Pathmaker\nBody text.\n",
 		Readme: "# Readme",
+		Text:   text,
 		Files:  []string{"README.md", "SKILL.md", "scripts/"},
 	}
 	if !reflect.DeepEqual(got, want) {

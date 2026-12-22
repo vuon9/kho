@@ -23,6 +23,7 @@ https://github.com/user-attachments/assets/ddc277ea-5c91-493d-a01d-da8debc8c9b9
 - **One list** of the machine's packages, a project's dependencies, and the images they name, with installed and latest versions.
 - **Advisory checks** from [OSV](https://osv.dev), Homebrew's own scanner, Fedora's updates and [skills.sh](https://skills.sh), plus [endoflife.date](https://endoflife.date) release lines for mise, with the version that fixes each finding.
 - **Find and install** packages the machine does not have yet.
+- **A look inside a skill before you install it**: its skills.sh audits, a `SKILL.md` that wants a script run right after install, a bundled `node_modules`, and a young repository. `d` in the dialog reads every bundled script for hidden code. These are warning signs, not proof.
 - **Nothing changes without a yes.** Install, upgrade and remove show the command first, and an install warns when the version came out less than 3 days ago. A project is only ever read.
 
 ## Install
@@ -74,7 +75,7 @@ The CLI does the same from a script. JSON goes to stdout, everything else to std
 | `kho upgrade [--safe] [--yes] [--json]` | every outdated package on the machine, or only those that stay on the same major version; it prints the commands, and `--yes` runs them |
 | `kho search <query...> [--source brew,npm] [--limit N] [--json]` | find packages this machine does not have; `--source docker` finds images on Docker Hub |
 | `kho show <source>/<name> [--json]` | one package, with every advisory |
-| `kho install <source>/<name>@<version\|latest> [--yes] [--json]` | install, upgrade or downgrade one package |
+| `kho install <source>/<name>@<version\|latest> [--yes] [--deep] [--json]` | install, upgrade or downgrade one package; `--deep` reads every script a new skill bundles |
 | `kho remove <source>/<name> [--yes] [--force] [--json]` | uninstall one package |
 | `kho history [--json] [--changes] [-n N]` | the commands kho ran, newest first |
 | `kho list` | every package as JSON |
@@ -178,9 +179,9 @@ To check versions and advisories, kho asks the services below about the packages
 | OSV (`api.osv.dev`) | names and versions of npm, PyPI, Go, Packagist, crates.io, RubyGems, NuGet, Maven and dpkg source packages, with the distribution release for dpkg; packages' dependencies, including every package in a project's lockfiles; and, through `brew vulns`, the source repository and tag of each installed Homebrew formula and of a formula you select in search results | kho |
 | PyPI (`pypi.org`) | names of pipx, uv and pip packages, of Python search results and exact-name lookups, and of a project's direct Python dependencies | kho |
 | Go module proxy (`proxy.golang.org`) | module paths of `go install` binaries, and of a project's direct Go modules | kho |
-| GitHub API (`api.github.com`) | repositories of skills and of packages that link one; repositories matching a Go or Python search, their file trees, and a new skill's SKILL.md; for a Homebrew finding fixed by a commit, that commit and the formula's releases | kho |
-| raw.githubusercontent.com | the `go.mod`, `pyproject.toml` or `setup.cfg`/`setup.py` of repositories matching a search, and a new skill's SKILL.md | kho |
-| skills.sh | skill names and their repositories; the words you search for | kho |
+| GitHub API (`api.github.com`) | repositories of skills and of packages that link one; repositories matching a Go or Python search, their file trees; the file tree and age of the repository of a skill you select in search results; for a Homebrew finding fixed by a commit, that commit and the formula's releases | kho |
+| raw.githubusercontent.com | the `go.mod`, `pyproject.toml` or `setup.cfg`/`setup.py` of repositories matching a search; a new skill's SKILL.md, and its scripts when you ask for the deeper scan | kho |
+| skills.sh | names and repositories of installed skills and of a skill you select in search results; the words you search for | kho |
 | npm registry | names of global npm, bun, pnpm and yarn packages, of a project's direct npm dependencies, and the words you search for | `npm outdated`, `npm view`, `npm search`, and kho |
 | Packagist (`repo.packagist.org`) | names of global Composer packages, and of a project's direct Composer dependencies | `composer global outdated`, and kho |
 | crates.io | names of installed crates, of a project's direct Rust crates, and the words you search for | kho |
