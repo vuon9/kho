@@ -1,0 +1,6 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+com.acme:checkmate:4.12=testCompileClasspath,testRuntimeClasspath
+com.acme:ledger:2.14.1=compileClasspath,runtimeClasspath,testCompileClasspath
+com.acme:numbers:1.4.2=testRuntimeClasspath,runtimeClasspath
+empty=annotationProcessor,testAnnotationProcessor

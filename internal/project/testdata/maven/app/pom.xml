@@ -1,0 +1,17 @@
+<project>
+  <parent>
+    <groupId>com.acme</groupId>
+    <artifactId>parent</artifactId>
+    <version>1.0.0</version>
+  </parent>
+  <artifactId>app</artifactId>
+  <properties><ledger.version>2.15.0</ledger.version></properties>
+  <dependencies>
+    <dependency><groupId>${project.groupId}</groupId><artifactId>core</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>com.acme</groupId><artifactId>numbers</artifactId></dependency>
+    <dependency><groupId>com.acme</groupId><artifactId>checkmate</artifactId></dependency>
+    <dependency><groupId>com.acme</groupId><artifactId>elsewhere</artifactId></dependency>
+    <dependency><groupId>com.acme</groupId><artifactId>looped</artifactId><version>${loop}</version></dependency>
+    <dependency><groupId>com.acme</groupId><artifactId>ranged</artifactId><version>[1.0,2.0)</version></dependency>
+  </dependencies>
+</project>

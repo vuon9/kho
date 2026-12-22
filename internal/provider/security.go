@@ -15,7 +15,7 @@ func Ecosystem(p Package) string {
 	switch p.Source {
 	case "npm", "bun", "pnpm", "yarn":
 		return vuln.NPM
-	case "pipx", "uv", "poetry", "pip":
+	case "pipx", "uv", "poetry", "pip", "pipenv", "pdm":
 		return vuln.PyPI
 	case "go":
 		return vuln.Go
@@ -25,6 +25,10 @@ func Ecosystem(p Package) string {
 		return vuln.CratesIO
 	case "gem":
 		return vuln.RubyGems
+	case "nuget":
+		return vuln.NuGet
+	case "maven", "gradle":
+		return vuln.Maven
 	}
 	return ""
 }

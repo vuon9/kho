@@ -1,0 +1,14 @@
+[versions]
+ledger = "2.14.1"
+palette = { strictly = "1.2.0", prefer = "1.1.0" }
+open = "[1.0, 2.0)"
+
+[libraries]
+ledger = { module = "com.acme:ledger", version.ref = "ledger" }
+numbers = "com.acme:numbers:1.4.2"
+palette = { group = "com.acme", name = "palette", version.ref = "palette" }
+ranged = { module = "com.acme:ranged", version.ref = "open" }
+managed = { module = "com.acme:managed" }
+
+[plugins]
+shop = "com.acme.shop:1.0"

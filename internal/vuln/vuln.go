@@ -32,6 +32,8 @@ const (
 	CratesIO  = "crates.io"
 	Packagist = "Packagist"
 	RubyGems  = "RubyGems"
+	NuGet     = "NuGet"
+	Maven     = "Maven"
 )
 
 type Query struct {
@@ -96,6 +98,9 @@ func (a Advisory) For(ecosystem, name string) (Advisory, bool) {
 		match := af.Package == name
 		if ecosystem == PyPI {
 			match = NormalizePyPI(af.Package) == NormalizePyPI(name)
+		}
+		if ecosystem == NuGet {
+			match = strings.EqualFold(af.Package, name)
 		}
 		if !match {
 			continue

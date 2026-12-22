@@ -90,7 +90,7 @@ The source names are `brew`, `cask`, `npm`, `bun`, `pnpm`, `yarn`, `composer`, `
 | `✓` | the installed version is the latest | nothing |
 | `↑ outdated` | a newer version exists | `kho install <source>/<name>@<version>` |
 | `⚑ pinned` | a version file pins it, so kho leaves it alone | edit the pin |
-| `⚑ newer` | pinned, and a newer version exists anyway | edit the pin |
+| `⚑ newer` | pinned, or a mise tool its config file holds back, and a newer version exists | edit the pin |
 | `⚠ 3 vulns` | known advisories affect the installed version | run the `fix:` line under it |
 | `⚠ audit` | the skill failed a skills.sh audit | read the report on its Security tab |
 | `⚠ EOL` | the release line is past its end of life | move to a supported line |
@@ -129,11 +129,13 @@ The source names are `brew`, `cask`, `npm`, `bun`, `pnpm`, `yarn`, `composer`, `
 | Homebrew | ✓ |  | ✓ | Homebrew's own scan, formulae only |
 | pipx | ✓ |  | ✓ | OSV |
 | Agent skills | ✓ |  | ✓ | skills.sh audits (Gen, Socket, Snyk) |
-| pip, Poetry |  | ✓ |  | OSV |
+| pip, Poetry, PDM, Pipenv |  | ✓ |  | OSV |
+| NuGet |  | ✓ |  | OSV |
+| Gradle, Maven |  | ✓ |  | OSV, direct dependencies only without a `gradle.lockfile` |
 | dnf (Fedora 41 and later) | ✓ |  |  | not covered: OSV has no Fedora ecosystem |
 | mise | ✓ |  |  | endoflife.date release lines, no OSV |
 
-Rows go from the most supported to the least. kho reads each manager's own output for the machine (its JSON where it has one, its text output or installed manifests otherwise), and parses a project's lockfiles itself so it never runs a project's code. For npm projects it reads `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` and `bun.lock`. On macOS it skips the Ruby that comes with the system, whose gems only a system update can change. A crate or a bun, pnpm or yarn package installed from git, a folder or an alias is listed, but has no registry to check it against. Go and Python keyword searches go through GitHub's repository search, so they are best effort. A Go query can also be a module path or a pkg.go.dev URL, a Python query a pypi.org page, a skill an `owner/repo/skill` path, and an image a hub.docker.com page. Image search covers public Docker Hub images only.
+Rows go from the most supported to the least. kho reads each manager's own output for the machine (its JSON where it has one, its text output or installed manifests otherwise), and parses a project's lockfiles itself so it never runs a project's code. For npm projects it reads `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` and `bun.lock`. NuGet and Gradle write a lockfile only when a project asks for one, and Maven has none: kho then reads the versions `pom.xml` or `gradle/libs.versions.toml` names, and says the rest was not checked. It never reads a version out of a Gradle build script, which is code. On macOS it skips the Ruby that comes with the system, whose gems only a system update can change. A crate or a bun, pnpm or yarn package installed from git, a folder or an alias is listed, but has no registry to check it against. Go and Python keyword searches go through GitHub's repository search, so they are best effort. A Go query can also be a module path or a pkg.go.dev URL, a Python query a pypi.org page, a skill an `owner/repo/skill` path, and an image a hub.docker.com page. Image search covers public Docker Hub images only.
 
 ## For agents
 
@@ -171,7 +173,7 @@ To check versions and advisories, kho asks the services below about the packages
 
 | Where | What it learns | Asked by |
 |---|---|---|
-| OSV (`api.osv.dev`) | names and versions of npm, PyPI, Go, Packagist, crates.io, RubyGems and dpkg source packages, with the distribution release for dpkg; packages' dependencies, including every package in a project's lockfiles; and, through `brew vulns`, the source repository and tag of each installed Homebrew formula and of a formula you select in search results | kho |
+| OSV (`api.osv.dev`) | names and versions of npm, PyPI, Go, Packagist, crates.io, RubyGems, NuGet, Maven and dpkg source packages, with the distribution release for dpkg; packages' dependencies, including every package in a project's lockfiles; and, through `brew vulns`, the source repository and tag of each installed Homebrew formula and of a formula you select in search results | kho |
 | PyPI (`pypi.org`) | names of pipx and uv packages, of Python search results and exact-name lookups, and of a project's direct Python dependencies | kho |
 | Go module proxy (`proxy.golang.org`) | module paths of `go install` binaries, and of a project's direct Go modules | kho |
 | GitHub API (`api.github.com`) | repositories of skills and of packages that link one; repositories matching a Go or Python search, their file trees, and a new skill's SKILL.md; for a Homebrew finding fixed by a commit, that commit and the formula's releases | kho |
@@ -181,7 +183,9 @@ To check versions and advisories, kho asks the services below about the packages
 | Packagist (`repo.packagist.org`) | names of global Composer packages, and of a project's direct Composer dependencies | `composer global outdated`, and kho |
 | crates.io | names of installed crates, of a project's direct Rust crates, and the words you search for | kho |
 | RubyGems (`rubygems.org`) | names of installed gems that did not come with Ruby, of a project's direct gems, and the words you search for | kho |
-| mise's sources | names of mise tools | `mise outdated`, `mise ls-remote` |
+| NuGet (`api.nuget.org`) | names of a project's direct NuGet packages | kho |
+| Maven Central (`repo1.maven.org`), and Google's repository (`dl.google.com`) for Android libraries | names of a project's direct Maven and Gradle dependencies | kho |
+| mise's sources | names of mise tools | `mise latest`, `mise outdated`, `mise ls-remote` |
 | Docker Hub API (`hub.docker.com`) | tag names, digests and push dates of an image's release line; the words you search for on the docker panel or with `--source docker`, and the tags of a result you open | kho |
 | Docker registries (`mirror.gcr.io`, then `public.ecr.aws`, then `registry-1.docker.io`, or the registry a reference names) | which image a reference points to: its manifest and config, never a layer; and before a pull, whether a mirror has the tag, so docker pulls it from there instead of Docker Hub | kho, and `docker pull` |
 | endoflife.date | the product and release line of an image, and the product and cycle of a mise tool | kho |

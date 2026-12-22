@@ -199,6 +199,9 @@ type pyproject struct {
 		BuildBackend string `toml:"build-backend"`
 	} `toml:"build-system"`
 	Tool struct {
+		PDM *struct {
+			DevDependencies map[string][]string `toml:"dev-dependencies"`
+		}
 		Poetry *struct {
 			Dependencies    map[string]any
 			DevDependencies map[string]any `toml:"dev-dependencies"`
@@ -237,6 +240,13 @@ func (p *pyproject) names() (prod, dev map[string]bool) {
 			}
 		}
 	}
+	if pdm := p.Tool.PDM; pdm != nil {
+		for _, deps := range pdm.DevDependencies {
+			for _, s := range deps {
+				dev[provider.NormalizePyPI(requirementName(s))] = true
+			}
+		}
+	}
 	if poetry := p.Tool.Poetry; poetry != nil {
 		for n := range poetry.Dependencies {
 			prod[provider.NormalizePyPI(n)] = true
@@ -256,6 +266,19 @@ func (p *pyproject) names() (prod, dev map[string]bool) {
 		delete(prod, "python")
 	}
 	return prod, dev
+}
+
+func (p *pyproject) devGroups() map[string]bool {
+	out := map[string]bool{}
+	for g := range p.DependencyGroups {
+		out[g] = true
+	}
+	if p.Tool.PDM != nil {
+		for g := range p.Tool.PDM.DevDependencies {
+			out[g] = true
+		}
+	}
+	return out
 }
 
 // PEP 508 allows "flask[async]>=3" and "requests (==2.31.0)".
@@ -285,6 +308,8 @@ func pyprojectManager(dir string) string {
 		return ""
 	case p.Tool.Poetry != nil || strings.Contains(p.BuildSystem.BuildBackend, "poetry"):
 		return "poetry"
+	case p.Tool.PDM != nil || strings.Contains(p.BuildSystem.BuildBackend, "pdm"):
+		return "pdm"
 	}
 	return "uv"
 }

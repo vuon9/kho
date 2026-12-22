@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/vuon9/kho/internal/vuln"
@@ -17,6 +18,9 @@ const (
 	goProxy     = "https://proxy.golang.org"
 	cratesAPI   = "https://crates.io/api/v1/crates"
 	gemsSite    = "https://rubygems.org"
+	nugetFlat   = "https://api.nuget.org/v3-flatcontainer"
+	mavenRepo   = "https://repo1.maven.org/maven2"
+	googleRepo  = "https://dl.google.com/dl/android/maven2"
 )
 
 // Where a package came from when its manager's own registry served it.
@@ -58,6 +62,10 @@ func latestURL(p Package) string {
 		return gemsSite + "/api/v1/versions/" + url.PathEscape(p.Name) + "/latest.json"
 	case vuln.Packagist:
 		return packagistURL(p.Name)
+	case vuln.NuGet:
+		return nugetFlat + "/" + url.PathEscape(strings.ToLower(p.Name)) + "/index.json"
+	case vuln.Maven:
+		return mavenMetadataURL(p.Name)
 	}
 	return ""
 }
@@ -115,6 +123,9 @@ func RegistryLatest(ctx context.Context, p Package) (string, error) {
 		}
 		rels, _, err := parsePackagist(p.Name, raw)
 		return newestStable(rels), err
+	case vuln.NuGet, vuln.Maven:
+		versions, err := listedVersions(ctx, p)
+		return newestLike(versions, p.Version), err
 	}
 	return "", nil
 }
@@ -185,6 +196,14 @@ func RegistryVersions(ctx context.Context, p Package) ([]Release, error) {
 		return crateVersions(ctx, p.Name)
 	case vuln.RubyGems:
 		return gemVersions(ctx, p.Name)
+	case vuln.NuGet, vuln.Maven:
+		versions, err := listedVersions(ctx, p)
+		slices.SortStableFunc(versions, func(a, b string) int { return vuln.Compare(b, a) })
+		var rels []Release
+		for _, v := range versions {
+			rels = append(rels, Release{Version: v})
+		}
+		return rels, err
 	}
 	return nil, fmt.Errorf("kho has no version list for %s packages yet", p.Source)
 }

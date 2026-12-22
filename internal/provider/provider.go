@@ -34,6 +34,8 @@ type Package struct {
 	// Set only for project packages, which kho never changes.
 	Lockfile string `json:"lockfile,omitempty"`
 	Dev      bool   `json:"dev,omitempty"`
+	// Group is the dependency group PDM needs named to change a package in it.
+	Group string `json:"group,omitempty"`
 	// Via starts with the direct package.
 	Via []string `json:"via,omitempty"`
 	// Binaries are the installed binary packages that come from this source

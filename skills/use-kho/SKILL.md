@@ -38,7 +38,7 @@ The report:
 - `vulnerable[]`: one entry per package, with `advisories[]` (`id`, `severity`, `summary`, `fixedIn`, `url`), `fixedIn` (the lowest version that fixes all of them), `latestIsClear`, and `fix`, a ready command when the latest version is clear. For Homebrew, `fixedIn` comes from a fixed version Homebrew names, or the first release holding its fix commit; `latestIsClear` is false whenever a finding gives no fix or span to judge by. A dpkg entry names the source package and lists its installed `binaries`.
 - `vulnerableDeps[]`: advisories in a package's dependencies. OSV matches them by module, so the code may never run. Call them "worth a look", not an emergency.
 - `riskySkills[]`: skills an auditor failed, with the `report` link.
-- `outdated[]`: packages with a newer version.
+- `outdated[]`: packages with a newer version. A `pinned` mise tool is held back by its config file, so the user edits that file; kho refuses to install over it.
 - `eol[]`: packages whose release line is past its end of life, with `source`, `name`, `version`, `eol` (a date when the source names one) and `supported`, another line to move to. Only mise has this today, through endoflife.date.
 - `summary.eol`: how many packages are in `eol[]`.
 - `skipped`: managers this machine does not have, such as `{"uv": "uv not on PATH"}`. Nothing in them was read.
@@ -58,9 +58,11 @@ kho check --project --prod-only --json       # dev dependencies stay out of the 
 kho check --project --require-images --json  # 4 when an image could not be resolved
 ```
 
-kho parses `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `go.mod`, `uv.lock`, `poetry.lock`, pinned `requirements*.txt`, `Cargo.lock` and `Gemfile.lock` itself, four folders deep, and never runs the project's tools. Check a deeper folder directly. `--require` is for the machine only. With `--project`, `--require-complete` takes no source list.
+kho parses `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `go.mod`, `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, pinned `requirements*.txt`, `Cargo.lock`, `Gemfile.lock`, `packages.lock.json`, `gradle.lockfile`, `gradle/libs.versions.toml` and `pom.xml` itself, four folders deep, and never runs the project's tools. Check a deeper folder directly. `--require` is for the machine only. With `--project`, `--require-complete` takes no source list.
 
-- Each finding adds `lockfile`, `dev`, and `via`, the chain of packages that pulls it in. Its `fix` is the project's own command, run in that lockfile's folder (`npm update qs`). Never use `kho install` for a project dependency. `Gemfile.lock` does not say which gems are for development, so none has `dev` and `--prod-only` keeps them all.
+- Each finding adds `lockfile`, `dev`, and `via`, the chain of packages that pulls it in. Its `fix` is the project's own command, run in that lockfile's folder (`npm update qs`). Never use `kho install` for a project dependency. `Gemfile.lock` does not say which gems are for development, so none has `dev` and `--prod-only` keeps them all. `packages.lock.json` does not either.
+- For pip, Maven and Gradle, `fix` is an edit to make, not a command to run.
+- `pom.xml` and `gradle/libs.versions.toml` name direct dependencies only, so a project with one is never `complete`. Say that what they pull in was not checked.
 - `project.lockfiles[]` lists what was read. A manifest with no lockfile, a lockfile that failed, a folder too deep, or a scan that stopped early sets `complete: false` and is named in `notCovered` or `errors`. Under `--require-complete` these, or no lockfiles at all, exit 4.
 - `images[]` covers every `FROM` in Dockerfiles and `image:` in compose files, with `state`, `presence` (`local`, `missing`, `unknown`), `upstream`, `eol`, `file` and `line`. kho never pulls an image or reads inside one, so a state is not a vulnerability claim. `eol` or `gone` puts the project at risk; `stale` is only a hint unless `--require-images` is set. A reference chosen at build time is `unresolved` and names its variable.
 

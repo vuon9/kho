@@ -1,0 +1,11 @@
+[[source]]
+url = "https://pypi.org/simple"
+name = "pypi"
+
+[packages]
+Ink_Pot = "*"
+ledger = {git = "https://git.example.com/acme/ledger.git"}
+
+[dev-packages]
+checkmate = "==9.1.0"
+tinyhash = "*"

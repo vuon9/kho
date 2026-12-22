@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net8.0": {
+      "Acme.Ledger": {"type": "Direct", "requested": "[2.3.0, )", "resolved": "2.3.0", "contentHash": "00", "dependencies": {"acme.numbers": "1.4.0"}},
+      "Acme.Numbers": {"type": "Transitive", "resolved": "1.4.2", "contentHash": "00"},
+      "Acme.Palette": {"type": "CentralTransitive", "requested": "[1.2.0, )", "resolved": "1.2.0", "contentHash": "00"},
+      "shop.core": {"type": "Project", "dependencies": {"Acme.Palette": "[1.2.0, )"}}
+    },
+    "net8.0/linux-x64": {
+      "Acme.Numbers": {"type": "Transitive", "resolved": "1.4.2", "contentHash": "00"}
+    },
+    "netstandard2.0": {
+      "Acme.Ledger": {"type": "Direct", "requested": "[2.3.0, )", "resolved": "2.3.0", "contentHash": "00", "dependencies": {"Acme.Numbers": "1.3.0"}},
+      "Acme.Numbers": {"type": "Transitive", "resolved": "1.3.0", "contentHash": "00"}
+    }
+  }
+}
