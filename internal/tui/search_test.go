@@ -120,7 +120,7 @@ func searchable(t *testing.T) (model, *searchStack) {
 			},
 		},
 		npm: &catalogFake{
-			fake:    fake{name: "npm", versions: map[string][]provider.Release{"yaml": {{Version: "2.8.1"}, {Version: "2.7.0"}}}},
+			fake:    fake{name: "npm", versions: map[string][]provider.Release{"yaml": {{Version: "2.8.1", Date: clock.Add(-6 * time.Hour)}, {Version: "2.7.0"}}}},
 			results: []provider.Package{{Source: "npm", Name: "yaml", Latest: "2.8.1", Desc: "JavaScript parser for YAML"}},
 		},
 		composer: &catalogFake{
@@ -932,7 +932,7 @@ func TestSearchWarnsAboutANameInstalledElsewhere(t *testing.T) {
 	if !ok || q.Source != "npm" || q.Name != "shared" {
 		t.Errorf("otherInstall = %+v, %v", q, ok)
 	}
-	m.askInstallNew(rows[0], "1.0.0")
+	m.askInstallNew(rows[0], provider.Release{Version: "1.0.0"})
 	if m.confirm == nil {
 		t.Fatal("no confirm")
 	}
@@ -1125,9 +1125,21 @@ func TestSkillsSearchAndInstall(t *testing.T) {
 	m = press(t, m, "enter")
 	sc = screen(m)
 	flat = strings.Join(strings.Fields(strings.ReplaceAll(sc, "│", "")), " ")
-	for _, want := range []string{"＋ Install pdf?", "installs the newest commit from acme/skills",
+	for _, want := range []string{"＋ Install pdf?", "installs the newest commit from acme/skills", "publish date unknown",
 		"runs npx -y skills add acme/skills --skill pdf -g -y --json"} {
 		if !strings.Contains(flat, want) && !strings.Contains(sc, want) {
+			t.Errorf("confirm lacks %q:\n%s", want, sc)
+		}
+	}
+}
+
+func TestInstallNewWarnsAboutAVeryNewVersion(t *testing.T) {
+	m, _ := searchable(t)
+	m = openCandidate(t, m, "npm", "yaml", 0)
+	m = press(t, m, "v", "enter")
+	sc := screen(m)
+	for _, want := range []string{"＋ Install yaml?", "⚠ published 6 hours ago; a bad release may not be reported yet"} {
+		if !strings.Contains(sc, want) {
 			t.Errorf("confirm lacks %q:\n%s", want, sc)
 		}
 	}

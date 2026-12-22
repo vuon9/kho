@@ -1076,7 +1076,8 @@ func (m model) candidateRuns(p provider.Package) string {
 	return printable(strings.Join(cmd.Args, " "))
 }
 
-func (m *model) askInstallNew(p provider.Package, version string) {
+func (m *model) askInstallNew(p provider.Package, r provider.Release) {
+	version := r.Version
 	cmd, err := provider.InstallNewCmd(p, version)
 	if err != nil {
 		m.confirm = &confirm{title: "Can't install " + p.Name, lines: []string{err.Error()}}
@@ -1089,6 +1090,7 @@ func (m *model) askInstallNew(p provider.Package, version string) {
 			m.sourceLine(p),
 			"",
 			faint().Render("installs the newest commit from " + printable(p.Repo)),
+			ageLine(r),
 			"",
 		}
 		if q, ok := m.otherInstall(p); ok {
@@ -1114,6 +1116,9 @@ func (m *model) askInstallNew(p provider.Package, version string) {
 	if line := m.confirmAdvisory(p, version); line != "" {
 		lines = append(lines, line, "")
 	}
+	if line := ageLine(r); line != "" {
+		lines = append(lines, line, "")
+	}
 	lines = append(lines, faint().Render("runs  ")+printable(strings.Join(cmd.Args, " ")), "",
 		accent().Render("y")+faint().Render(" run it   ")+accent().Render("n")+faint().Render(" cancel"))
 	m.confirm = &confirm{title: title + "?", lines: lines,
@@ -1134,6 +1139,17 @@ func (m model) sourceLine(p provider.Package) string {
 		word += " · " + printable(p.Origin)
 	}
 	return faint().Render(word)
+}
+
+func ageLine(r provider.Release) string {
+	note := provider.AgeNote(r.Date, now())
+	switch note {
+	case "":
+		return ""
+	case provider.DateUnknown:
+		return faint().Render(note)
+	}
+	return yellow().Render("⚠ " + note)
 }
 
 func (m model) confirmAdvisory(p provider.Package, version string) string {

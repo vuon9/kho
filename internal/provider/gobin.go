@@ -12,8 +12,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/mod/semver"
+	"golang.org/x/sync/errgroup"
 )
 
 type GoBin struct{}
@@ -141,7 +143,27 @@ func (GoBin) Versions(ctx context.Context, p Package) ([]Release, error) {
 	for _, v := range versions {
 		rels = append(rels, Release{Version: v, URL: "https://pkg.go.dev/" + p.Origin + "@" + v})
 	}
+	goDates(ctx, p.Origin, rels[:min(len(rels), maxGoDates)])
 	return withNotes(ctx, p.Repo, rels), nil
+}
+
+// The proxy gives a date one version at a time, so only the newest are asked.
+const maxGoDates = 20
+
+// A failed lookup leaves the date unknown.
+func goDates(ctx context.Context, module string, rels []Release) {
+	var g errgroup.Group
+	g.SetLimit(8)
+	for i := range rels {
+		g.Go(func() error {
+			var info struct{ Time time.Time }
+			if getJSON(ctx, goProxy+"/"+escapeModule(module)+"/@v/"+escapeModule(rels[i].Version)+".info", nil, &info) == nil {
+				rels[i].Date = info.Time
+			}
+			return nil
+		})
+	}
+	g.Wait()
 }
 
 // The module proxy knows module paths, so a path inside a module can still

@@ -504,9 +504,11 @@ func TestSearchJSON(t *testing.T) {
 }
 
 func TestInstallNew(t *testing.T) {
+	old := clock.Add(-30 * 24 * time.Hour)
+	fresh := clock.Add(-6 * time.Hour)
 	uvRuff := func() *fakeFindable {
 		return &fakeFindable{
-			fakeProvider: fakeProvider{name: "uv", versions: []provider.Release{{Version: "0.14.0"}}},
+			fakeProvider: fakeProvider{name: "uv", versions: []provider.Release{{Version: "0.14.0", Date: old}}},
 			found:        provider.Package{Source: "uv", Name: "ruff", Latest: "0.14.0"},
 		}
 	}
@@ -537,6 +539,7 @@ func TestInstallNew(t *testing.T) {
 			args: []string{"install", "skills/yaml@latest"},
 			code: ExitOK,
 			out:  "would run: npx -y skills add acme/skills --skill yaml -g -y --json\nadd --yes to run it\n",
+			err:  "note: publish date unknown\n",
 		},
 		{
 			id:        "a new package with --yes runs it and records the change",
@@ -551,7 +554,7 @@ func TestInstallNew(t *testing.T) {
 			providers: []provider.Provider{uvRuff()},
 			args:      []string{"install", "uv/ruff@latest", "--json"},
 			code:      ExitOK,
-			json: &InstallResult{Package: "uv/ruff", From: "", To: "0.14.0", New: true,
+			json: &InstallResult{Package: "uv/ruff", From: "", To: "0.14.0", New: true, Published: old,
 				Command: []string{"uv", "tool", "install", "ruff==0.14.0"}},
 		},
 		{
@@ -559,12 +562,56 @@ func TestInstallNew(t *testing.T) {
 			providers: []provider.Provider{
 				&fakeFull{fakeProvider: fakeProvider{name: "pipx",
 					installed: []provider.Package{{Source: "pipx", Name: "bramble", Version: "22.12.0", Latest: "26.10.1", Outdated: true}},
-					versions:  []provider.Release{{Version: "26.10.1"}, {Version: "24.3.0"}, {Version: "22.12.0"}}}},
+					versions:  []provider.Release{{Version: "26.10.1"}, {Version: "24.3.0", Date: old}, {Version: "22.12.0"}}}},
 			},
 			args: []string{"install", "pipx/bramble@24.3.0", "--json"},
 			code: ExitOK,
-			json: &InstallResult{Package: "pipx/bramble", From: "22.12.0", To: "24.3.0",
+			json: &InstallResult{Package: "pipx/bramble", From: "22.12.0", To: "24.3.0", Published: old,
 				Command: []string{"pipx", "install", "--force", "bramble==24.3.0"}},
+		},
+		{
+			id: "a very new version warns in the dry run",
+			providers: []provider.Provider{&fakeFindable{
+				fakeProvider: fakeProvider{name: "uv", versions: []provider.Release{{Version: "0.14.0", Date: fresh}}},
+				found:        provider.Package{Source: "uv", Name: "ruff", Latest: "0.14.0"}}},
+			args: []string{"install", "uv/ruff@latest"},
+			code: ExitOK,
+			out:  "would run: uv tool install ruff==0.14.0\nadd --yes to run it\n",
+			err:  "note: published 6 hours ago; a bad release may not be reported yet\n",
+		},
+		{
+			id: "a very new upgrade warns, in the JSON when that was asked for, and still runs",
+			providers: []provider.Provider{
+				&fakeFull{fakeProvider: fakeProvider{name: "pipx",
+					installed: []provider.Package{{Source: "pipx", Name: "bramble", Version: "22.12.0", Latest: "26.10.1", Outdated: true}},
+					versions:  []provider.Release{{Version: "26.10.1", Date: fresh}}}},
+			},
+			args: []string{"install", "pipx/bramble@latest", "--yes", "--json"},
+			code: ExitOK,
+			ran:  []string{"pipx install --force bramble==26.10.1"},
+			log:  1,
+			json: &InstallResult{Package: "pipx/bramble", From: "22.12.0", To: "26.10.1", Published: fresh, Ran: true,
+				Command: []string{"pipx", "install", "--force", "bramble==26.10.1"},
+				Notes:   []string{"published 6 hours ago; a bad release may not be reported yet"}},
+		},
+		{
+			id: "a Homebrew revision takes the date of the release it packages",
+			providers: []provider.Provider{&fakeFull{fakeProvider: fakeProvider{name: "brew", versions: []provider.Release{{Version: "v0.2.94", Date: fresh}}},
+				found: provider.Package{Source: "brew", Name: "anvil", Latest: "0.2.94_1"}}},
+			args: []string{"install", "brew/anvil@latest"},
+			code: ExitOK,
+			out:  "would run: brew install --formula anvil\nadd --yes to run it\n",
+			err:  "note: published 6 hours ago; a bad release may not be reported yet\n",
+		},
+		{
+			id: "an installed skill takes the date of its newest commit",
+			providers: []provider.Provider{&fakeFull{fakeProvider: fakeProvider{name: "skills",
+				installed: []provider.Package{{Source: "skills", Name: "yaml", Version: "32b0ce9", Latest: "77aa001", Outdated: true}},
+				versions:  []provider.Release{{Version: "c0ffee1", Date: fresh}, {Version: "c0ffee0", Date: old}}}}},
+			args: []string{"install", "skills/yaml@latest"},
+			code: ExitOK,
+			out:  "would run: npx -y skills update -g yaml\nadd --yes to run it\n",
+			err:  "note: published 6 hours ago; a bad release may not be reported yet\n",
 		},
 		{
 			id: "a pinned package is still refused",
@@ -615,6 +662,7 @@ func TestInstallNew(t *testing.T) {
 			args: []string{"install", "cask/focobar@latest"},
 			code: ExitOK,
 			out:  "would run: brew install --cask focobar\nadd --yes to run it\n",
+			err:  "note: publish date unknown\n",
 		},
 		{
 			id:        "a manager that cannot install new packages says so",
@@ -644,7 +692,7 @@ func TestInstallNew(t *testing.T) {
 		},
 		{
 			id:        "an npm candidate installs at the chosen version",
-			providers: []provider.Provider{&fakeFull{fakeProvider: fakeProvider{name: "npm", versions: []provider.Release{{Version: "2.0.0"}, {Version: "1.0.0"}}}, found: provider.Package{Source: "npm", Name: "yaml", Latest: "2.0.0"}}},
+			providers: []provider.Provider{&fakeFull{fakeProvider: fakeProvider{name: "npm", versions: []provider.Release{{Version: "2.0.0"}, {Version: "1.0.0", Date: old}}}, found: provider.Package{Source: "npm", Name: "yaml", Latest: "2.0.0"}}},
 			args:      []string{"install", "npm/yaml@1.0.0", "--yes"},
 			code:      ExitOK,
 			ran:       []string{"npm install -g yaml@1.0.0"},
@@ -658,7 +706,7 @@ func TestInstallNew(t *testing.T) {
 			args: []string{"install", "go/example.com/tool@latest"},
 			code: ExitOK,
 			out:  "would run: go install example.com/tool@v0.0.0-20260101000000-abcdef123456\nadd --yes to run it\n",
-			err:  "note: tool has no published version \"v0.0.0-20260101000000-abcdef123456\"; go install is the final check\n",
+			err:  "note: tool has no published version \"v0.0.0-20260101000000-abcdef123456\"; go install is the final check\nnote: publish date unknown\n",
 		},
 		{
 			id:   "a missing version is still a usage error",
