@@ -31,6 +31,7 @@ const (
 	Go        = "Go"
 	CratesIO  = "crates.io"
 	Packagist = "Packagist"
+	RubyGems  = "RubyGems"
 )
 
 type Query struct {

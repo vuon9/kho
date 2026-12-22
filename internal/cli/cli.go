@@ -770,7 +770,7 @@ func lookupCovers(key, source string) bool {
 	switch key {
 	case lookupOSV:
 		switch source {
-		case "npm", "composer", "pipx", "uv", "pip", "poetry", "go", "cargo", "dpkg":
+		case "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "pip", "poetry", "go", "cargo", "gem", "dpkg":
 			return true
 		}
 	case lookupBrew:
