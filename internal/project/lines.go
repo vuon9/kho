@@ -95,6 +95,11 @@ func Lines(root, rel string) map[string]int {
 					add(pkg, version, n)
 				}
 			}
+		case "Gemfile.lock", "gems.locked":
+			if m := gemEntry.FindStringSubmatch(line); m != nil && len(m[1]) == 4 && m[3] != "" {
+				version, _, _ := strings.Cut(m[3], "-")
+				add(m[2], version, n)
+			}
 		default:
 			if pkg, version, ok := requirement(line); ok {
 				add(pkg, version, n)

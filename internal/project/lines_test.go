@@ -26,6 +26,7 @@ func TestLinesFindsEveryPackage(t *testing.T) {
 		{"uv/uv.lock", "uv"},
 		{"poetry/poetry.lock", "poetry"},
 		{"cargo/Cargo.lock", "cargo"},
+		{"gem/Gemfile.lock", "gem"},
 		{"pip/requirements.txt", "pip"},
 		{"pip-folder/requirements/base.txt", "pip"},
 	}
