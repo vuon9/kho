@@ -171,7 +171,7 @@ from the task; I'll approve updates in a conversation.
 
 ## What leaves your machine
 
-To check versions and advisories, kho asks the services below about the packages and images you have, so each one learns those names and sees your IP address. A search sends the words you type. Nothing else is sent: no analytics, no paths, no file contents. Your GitHub token stays in memory and goes only to GitHub's API.
+To check versions and advisories, kho asks the services below about the packages and images you have, so each one learns those names and sees your IP address. A search sends the words you type. Nothing else is sent: no analytics, no paths, no file contents. Your GitHub token stays in memory and goes only to GitHub's API. This is about the app: the website counts visits with Google Analytics, and asks visitors in Europe first.
 
 <details>
 <summary>Every service kho asks, and what it learns</summary>
