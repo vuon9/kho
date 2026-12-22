@@ -1,4 +1,4 @@
-# 🏮 kho
+<h1><img src="docs/assets/logo.svg" alt="kho" height="72"></h1>
 
 [![ci](https://github.com/vuon9/kho/actions/workflows/ci.yml/badge.svg)](https://github.com/vuon9/kho/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/vuon9/kho?include_prereleases&sort=semver)](https://github.com/vuon9/kho/releases)

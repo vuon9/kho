@@ -140,8 +140,7 @@ kbd { font-family: var(--mono); font-size: 0.9em; padding: 0 4px; border: 1px so
 /* top */
 .topbar { border-bottom: 1.5px solid var(--text); position: sticky; top: 0; z-index: 20; background: var(--bar-bg); backdrop-filter: blur(8px); }
 .bar { display: flex; align-items: center; justify-content: space-between; height: 62px; gap: 24px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 21px; letter-spacing: -0.03em; color: var(--text); }
-.brand .mark { display: grid; place-items: center; width: 28px; height: 28px; border: 1.5px solid var(--text); font-size: 14px; border-radius: 50%; }
+.brand img { display: block; }
 .nav { display: flex; align-items: center; gap: 30px; }
 .nav a { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.13em; text-transform: uppercase; color: var(--text-2); position: relative; padding: 6px 0; }
 .nav a::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1.5px; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform 0.18s ease; }
@@ -324,7 +323,7 @@ footer { padding: 34px 0 46px; }
 
 <header class="topbar">
   <div class="wrap bar">
-    <a class="brand" href="./"><span class="mark" aria-hidden="true">🏮</span>kho</a>
+    <a class="brand" href="./"><img src="assets/logo.svg" alt="kho" width="84" height="32"></a>
     <nav class="nav" aria-label="Main">
       <a class="navlink" href="#sources">Sources</a>
       <a class="navlink" href="#features">What it does</a>
