@@ -8,7 +8,7 @@ import (
 )
 
 // In the order a person is likely to look for them.
-var sources = []string{"brew", "cask", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "cargo", "gem", "mise", "go", "skills", "dpkg", "dnf"}
+var sources = []string{"brew", "cask", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "pip", "cargo", "gem", "mise", "go", "skills", "dpkg", "dnf"}
 
 func IsSource(name string) bool {
 	return slices.Contains(sources, name)
@@ -49,6 +49,8 @@ func RemoveCmd(p Package, force bool) (*exec.Cmd, error) {
 		// Without -a and -x gem stops to ask which versions and executables
 		// to remove, and kho gives it no terminal to answer in.
 		return homeCommand("gem", "uninstall", "-a", "-x", p.Name), nil
+	case "pip":
+		return homeCommand("python3", "-m", "pip", "uninstall", "-y", p.Name), nil
 	case "pipx":
 		return exec.Command("pipx", "uninstall", p.Name), nil
 	case "uv":

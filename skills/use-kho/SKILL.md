@@ -1,11 +1,11 @@
 ---
 name: use-kho
-description: "Use when the user asks whether their machine or a project is safe, what has known vulnerabilities or failed audits, what is outdated, or to find, install, upgrade, downgrade, fix or uninstall a package from Homebrew, npm, bun, pnpm, yarn, Composer, pipx, uv, Cargo, RubyGems, go install, mise, dpkg, dnf or the skills CLI. Drives the kho CLI, which reports as JSON and changes nothing without --yes."
+description: "Use when the user asks whether their machine or a project is safe, what has known vulnerabilities or failed audits, what is outdated, or to find, install, upgrade, downgrade, fix or uninstall a package from Homebrew, npm, bun, pnpm, yarn, Composer, pipx, uv, pip, Cargo, RubyGems, go install, mise, dpkg, dnf or the skills CLI. Drives the kho CLI, which reports as JSON and changes nothing without --yes."
 ---
 
 # Use kho
 
-kho lists every package on this machine (Homebrew, npm, bun, pnpm, yarn and Composer globals, pipx, uv tools, `cargo install` crates, Ruby gems, `go install` binaries, mise, Debian and Ubuntu dpkg packages, Fedora dnf packages, agent skills) and what a project's lockfiles pin. It checks them against OSV, Homebrew's own scanner, skills.sh audits and, for mise, endoflife.date release lines. You run its JSON commands and report. The user decides every change.
+kho lists every package on this machine (Homebrew, npm, bun, pnpm, yarn and Composer globals, pipx, uv tools, pip packages, `cargo install` crates, Ruby gems, `go install` binaries, mise, Debian and Ubuntu dpkg packages, Fedora dnf packages, agent skills) and what a project's lockfiles pin. It checks them against OSV, Homebrew's own scanner, skills.sh audits and, for mise, endoflife.date release lines. You run its JSON commands and report. The user decides every change.
 
 ## Rules
 
@@ -45,7 +45,7 @@ The report:
 - `coverage[]`: one tally per source: `source`, `total`, `checked`, and `gaps[]` with a `count` and `reason`. A cask has checked 0 because Homebrew scans formulae only; a mise tool endoflife.date does not list is a gap. `checked` means the source had an answer path for that package, not that it found it safe.
 - `notCovered[]`: the gaps as readable lines, counted by source, such as `cask: 2 of 2 packages not covered (Homebrew scans formulae, not casks)`. It is generated from `coverage`.
 - `errors`: keyed by what failed. A manager's name when it could not be listed, `<manager> latest` when only its latest versions are unknown, and `osv`, `brew vulns`, `skills audit` or `mise lifecycle` for a failed lookup.
-- `complete`: always the whole scan. It is false whenever `skipped` or `errors` is non-empty, or a package could have been checked but was not. Permanent gaps that no scan can close, such as casks, Fedora, a crate or a bun, pnpm or yarn package installed from git or a folder, a mise tool endoflife.date does not list, or a skill with no repository, stay in `coverage` and `notCovered` but do not make `complete` false. `--require-complete=a,b` scopes only the exit decision: the JSON `complete` stays global, while a gap or failure in a named source exits 4.
+- `complete`: always the whole scan. It is false whenever `skipped` or `errors` is non-empty, or a package could have been checked but was not. Permanent gaps that no scan can close, such as casks, Fedora, a crate or a pip, bun, pnpm or yarn package installed from git or a folder, a mise tool endoflife.date does not list, or a skill with no repository, stay in `coverage` and `notCovered` but do not make `complete` false. `--require-complete=a,b` scopes only the exit decision: the JSON `complete` stays global, while a gap or failure in a named source exits 4.
 
 `kho show pipx/bramble --json` gives one package with every advisory. `kho list` prints every package as JSON without security checks. `kho version` prints the version, `kho help` every command.
 
@@ -87,7 +87,7 @@ kho search "http client" --source uv  # a keyword, an exact name, or a pypi.org 
 kho search redis --source docker      # images on Docker Hub, alone, never mixed with package sources
 ```
 
-The query joins its arguments and needs at least 2 characters. Sources are brew, cask, npm, composer, pipx, uv, cargo, gem, go and skills. bun, pnpm and yarn take an exact name, and only when `--source` names them; mise, dpkg and dnf can't search yet. A skill query can be an `owner/repo/skill` path. Without `--source`, every package source is asked in parallel, and Docker Hub is not. A source that fails is named on stderr and in `errors`; the exit is 0 when any source answered, 1 when none did.
+The query joins its arguments and needs at least 2 characters. Sources are brew, cask, npm, composer, pipx, uv, cargo, gem, go and skills. bun, pnpm, yarn and pip take an exact name, and only when `--source` names them; mise, dpkg and dnf can't search yet. A skill query can be an `owner/repo/skill` path. Without `--source`, every package source is asked in parallel, and Docker Hub is not. A source that fails is named on stderr and in `errors`; the exit is 0 when any source answered, 1 when none did.
 
 The JSON is `{"query","results","notSearched","skipped","errors"}`. Each result has `source`, `name`, `version` (empty), `latest`, and when known `desc`, `homepage`, `repo` and `origin`.
 

@@ -53,7 +53,7 @@ func parsePipx(data []byte) ([]Package, error) {
 			Name:    m.Package,
 			Version: m.PackageVersion,
 			Pinned:  m.Pinned,
-			Origin:  "pypi.org",
+			Origin:  pypiOrigin,
 			Desc:    "apps: " + strings.Join(m.Apps, ", ") + " · " + v.Metadata.PythonVersion,
 		})
 	}
@@ -87,7 +87,7 @@ func parseUvList(out string) []Package {
 		if len(f) < 2 || f[0] == "-" || !strings.HasPrefix(f[1], "v") {
 			continue
 		}
-		pkgs = append(pkgs, Package{Source: "uv", Name: f[0], Version: strings.TrimPrefix(f[1], "v"), Origin: "pypi.org"})
+		pkgs = append(pkgs, Package{Source: "uv", Name: f[0], Version: strings.TrimPrefix(f[1], "v"), Origin: pypiOrigin})
 	}
 	return pkgs
 }
@@ -228,5 +228,5 @@ func pypiCandidate(r pypiProject, source, fallback string) Package {
 		}
 	}
 	return Package{Source: source, Name: display, Latest: r.Info.Version, Desc: r.Info.Summary,
-		Homepage: home, Repo: githubRepo(urls...), Origin: "pypi.org"}
+		Homepage: home, Repo: githubRepo(urls...), Origin: pypiOrigin}
 }

@@ -23,11 +23,15 @@ func TestToolsStartAtHome(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Chdir(evil)
-	for _, p := range []Provider{Cargo{}, Gem{}, Bun{}, Pnpm{}, Yarn{}} {
+	for _, p := range []Provider{Cargo{}, Gem{}, Bun{}, Pnpm{}, Yarn{}, Pip{}} {
 		t.Run(p.Name(), func(t *testing.T) {
 			os.Remove(log)
 			script := "#!/bin/sh\necho \"$(pwd -P) $PWD\" >> " + log + "\n"
-			if err := os.WriteFile(filepath.Join(bin, p.Name()), []byte(script), 0o755); err != nil {
+			tool := p.Name()
+			if tool == "pip" {
+				tool = "python3"
+			}
+			if err := os.WriteFile(filepath.Join(bin, tool), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			_, _ = p.List(context.Background())
@@ -105,6 +109,33 @@ func TestParseGems(t *testing.T) {
 				t.Errorf("got  %+v\nwant %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestParsePipInspect(t *testing.T) {
+	got, err := parsePipInspect([]byte(`{"version":"1","pip_version":"26.3","installed":[
+		{"metadata":{"name":"Tiny_Hash","version":"0.4.1"},"installer":"pip","requested":false},
+		{"metadata":{"name":"inkpot","version":"3.1.0","summary":"Ink","requires_dist":["tiny-hash (>=0.4)","byteview>=1; extra == 'fast'","absent; python_version < '3'","wheel"]},"installer":"pip","requested":true},
+		{"metadata":{"name":"byteview","version":"0.3.0"},"installer":"brew","requested":true},
+		{"metadata":{"name":"wheel","version":"0.45.0"},"metadata_location":"/usr/lib/python3"},
+		{"metadata":{"name":"ledger","version":"2.4.0"},"installer":"pip","requested":true,"direct_url":{"url":"file:///home/dev/ledger","dir_info":{"editable":true}}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Package{
+		{Source: "pip", Name: "Tiny_Hash", Version: "0.4.1", Origin: "pypi.org", Dependency: true},
+		{Source: "pip", Name: "inkpot", Version: "3.1.0", Origin: "pypi.org", Desc: "Ink",
+			Deps: []Dep{{Name: "tiny-hash", Version: "0.4.1", Direct: true}, {Name: "wheel", Version: "0.45.0", Direct: true}}},
+		{Source: "pip", Name: "ledger", Version: "2.4.0", Origin: "file:///home/dev/ledger"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	if _, ok := Query(want[2]); ok {
+		t.Error("a package from a folder was checked against PyPI")
+	}
+	if _, err := parsePipInspect([]byte("Usage: pip")); err == nil {
+		t.Error("output that is not JSON was read as nothing installed")
 	}
 }
 

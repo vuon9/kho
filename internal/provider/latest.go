@@ -26,6 +26,7 @@ const (
 // Where a package came from when its manager's own registry served it.
 const (
 	npmOrigin    = "npmjs.com"
+	pypiOrigin   = "pypi.org"
 	cratesOrigin = "crates.io"
 	gemsOrigin   = "rubygems.org"
 )
@@ -38,6 +39,8 @@ func OffRegistry(p Package) bool {
 		return p.Origin != "" && p.Origin != cratesOrigin
 	case "bun", "pnpm", "yarn":
 		return p.Origin != "" && p.Origin != npmOrigin
+	case "pip":
+		return p.Origin != "" && p.Origin != pypiOrigin
 	}
 	return false
 }

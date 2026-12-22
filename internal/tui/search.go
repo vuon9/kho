@@ -591,7 +591,7 @@ func joinWords(words []string) string {
 
 func exactNameWhere(manager string) string {
 	switch manager {
-	case "pipx", "uv":
+	case "pipx", "uv", "pip":
 		return "PyPI"
 	case "bun", "pnpm", "yarn":
 		return "the npm registry"
@@ -1129,7 +1129,7 @@ func (m model) sourceLine(p provider.Package) string {
 	word := map[string]string{
 		"brew": "brew formula", "cask": "brew cask", "npm": "npm global",
 		"bun": "bun global", "pnpm": "pnpm global", "yarn": "yarn global", "cargo": "crate", "gem": "Ruby gem",
-		"composer": "composer global", "pipx": "pipx", "uv": "uv tool", "go": "go module",
+		"composer": "composer global", "pipx": "pipx", "uv": "uv tool", "pip": "pip package", "go": "go module",
 		"skills": "skills CLI",
 	}[p.Source]
 	if word == "" {

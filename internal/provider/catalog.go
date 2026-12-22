@@ -6,8 +6,9 @@ import "context"
 // Version: these are packages the machine may not have.
 //
 // A manager that has no keyword search does not implement Searcher. Go, pipx
-// and uv search keywords through GitHub, and mise is deferred. bun, pnpm and
-// yarn only find exact names, because a search would repeat npm's results.
+// and uv search keywords through GitHub, and mise is deferred. bun, pnpm,
+// yarn and pip only find exact names, because a search would repeat npm's and
+// pipx's results.
 type Searcher interface {
 	Search(ctx context.Context, query string, limit int) ([]Package, error)
 }
@@ -86,6 +87,7 @@ var (
 	_ Finder = Bun{}
 	_ Finder = Pnpm{}
 	_ Finder = Yarn{}
+	_ Finder = Pip{}
 )
 
 // A product choice, not a capability: the interfaces would allow these, but

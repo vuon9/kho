@@ -78,7 +78,7 @@ The CLI does the same from a script. JSON goes to stdout, everything else to std
 | `kho history [--json] [--changes] [-n N]` | the commands kho ran, newest first |
 | `kho list` | every package as JSON |
 
-The source names are `brew`, `cask`, `npm`, `bun`, `pnpm`, `yarn`, `composer`, `pipx`, `uv`, `cargo`, `gem`, `mise`, `go`, `skills`, `dpkg` and `dnf`. Exit codes: 0 ok or safe, 1 error, 2 usage, 3 at risk, 4 incomplete scan under `--require` or `--require-complete`. [skills/use-kho/SKILL.md](skills/use-kho/SKILL.md) documents every JSON field.
+The source names are `brew`, `cask`, `npm`, `bun`, `pnpm`, `yarn`, `composer`, `pipx`, `uv`, `pip`, `cargo`, `gem`, `mise`, `go`, `skills`, `dpkg` and `dnf`. Exit codes: 0 ok or safe, 1 error, 2 usage, 3 at risk, 4 incomplete scan under `--require` or `--require-complete`. [skills/use-kho/SKILL.md](skills/use-kho/SKILL.md) documents every JSON field.
 
 <details>
 <summary>Every status, and what it means</summary>
@@ -129,13 +129,14 @@ The source names are `brew`, `cask`, `npm`, `bun`, `pnpm`, `yarn`, `composer`, `
 | Homebrew | ✓ |  | ✓ | Homebrew's own scan, formulae only |
 | pipx | ✓ |  | ✓ | OSV |
 | Agent skills | ✓ |  | ✓ | skills.sh audits (Gen, Socket, Snyk) |
-| pip, Poetry, PDM, Pipenv |  | ✓ |  | OSV |
+| pip | ✓ | ✓ | exact name | OSV, plus every dependency |
+| Poetry, PDM, Pipenv |  | ✓ |  | OSV |
 | NuGet |  | ✓ |  | OSV |
 | Gradle, Maven |  | ✓ |  | OSV, direct dependencies only without a `gradle.lockfile` |
 | dnf (Fedora 41 and later) | ✓ |  |  | not covered: OSV has no Fedora ecosystem |
 | mise | ✓ |  |  | endoflife.date release lines, no OSV |
 
-Rows go from the most supported to the least. kho reads each manager's own output for the machine (its JSON where it has one, its text output or installed manifests otherwise), and parses a project's lockfiles itself so it never runs a project's code. For npm projects it reads `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` and `bun.lock`. NuGet and Gradle write a lockfile only when a project asks for one, and Maven has none: kho then reads the versions `pom.xml` or `gradle/libs.versions.toml` names, and says the rest was not checked. It never reads a version out of a Gradle build script, which is code. On macOS it skips the Ruby that comes with the system, whose gems only a system update can change. A crate or a bun, pnpm or yarn package installed from git, a folder or an alias is listed, but has no registry to check it against. Go and Python keyword searches go through GitHub's repository search, so they are best effort. A Go query can also be a module path or a pkg.go.dev URL, a Python query a pypi.org page, a skill an `owner/repo/skill` path, and an image a hub.docker.com page. Image search covers public Docker Hub images only.
+Rows go from the most supported to the least. kho reads each manager's own output for the machine (its JSON where it has one, its text output or installed manifests otherwise), and parses a project's lockfiles itself so it never runs a project's code. For npm projects it reads `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` and `bun.lock`. NuGet and Gradle write a lockfile only when a project asks for one, and Maven has none: kho then reads the versions `pom.xml` or `gradle/libs.versions.toml` names, and says the rest was not checked. It never reads a version out of a Gradle build script, which is code. On macOS it skips the Ruby and Python that come with the system. pip lists what `python3 -m pip` finds and pip itself installed, not the Python packages Homebrew, dpkg or dnf put beside them. A crate or a pip, bun, pnpm or yarn package installed from git, a folder or an alias is listed, but has no registry to check it against. Go and Python keyword searches go through GitHub's repository search, so they are best effort. A Go query can also be a module path or a pkg.go.dev URL, a Python query a pypi.org page, a skill an `owner/repo/skill` path, and an image a hub.docker.com page. Image search covers public Docker Hub images only.
 
 ## For agents
 
@@ -174,7 +175,7 @@ To check versions and advisories, kho asks the services below about the packages
 | Where | What it learns | Asked by |
 |---|---|---|
 | OSV (`api.osv.dev`) | names and versions of npm, PyPI, Go, Packagist, crates.io, RubyGems, NuGet, Maven and dpkg source packages, with the distribution release for dpkg; packages' dependencies, including every package in a project's lockfiles; and, through `brew vulns`, the source repository and tag of each installed Homebrew formula and of a formula you select in search results | kho |
-| PyPI (`pypi.org`) | names of pipx and uv packages, of Python search results and exact-name lookups, and of a project's direct Python dependencies | kho |
+| PyPI (`pypi.org`) | names of pipx, uv and pip packages, of Python search results and exact-name lookups, and of a project's direct Python dependencies | kho |
 | Go module proxy (`proxy.golang.org`) | module paths of `go install` binaries, and of a project's direct Go modules | kho |
 | GitHub API (`api.github.com`) | repositories of skills and of packages that link one; repositories matching a Go or Python search, their file trees, and a new skill's SKILL.md; for a Homebrew finding fixed by a commit, that commit and the formula's releases | kho |
 | raw.githubusercontent.com | the `go.mod`, `pyproject.toml` or `setup.cfg`/`setup.py` of repositories matching a search, and a new skill's SKILL.md | kho |

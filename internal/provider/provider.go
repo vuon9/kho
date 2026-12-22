@@ -90,7 +90,7 @@ func ProviderOf(p Package) string {
 }
 
 func All() []Provider {
-	return []Provider{Brew{}, Npm{}, Bun{}, Pnpm{}, Yarn{}, Composer{}, Pipx{}, Uv{}, GoBin{}, Cargo{}, Gem{}, Mise{}, Skills{}, Dpkg{}, Dnf{}}
+	return []Provider{Brew{}, Npm{}, Bun{}, Pnpm{}, Yarn{}, Composer{}, Pipx{}, Uv{}, Pip{}, GoBin{}, Cargo{}, Gem{}, Mise{}, Skills{}, Dpkg{}, Dnf{}}
 }
 
 // A provider that is left out of a scan reads as "nothing installed", which hides the packages it would have

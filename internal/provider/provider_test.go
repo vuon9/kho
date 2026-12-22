@@ -1172,7 +1172,7 @@ func TestMajorModuleFindsAHigherMajor(t *testing.T) {
 // Each row builds its own PATH and home, so the developer's machine does not
 // decide the result.
 func TestDetect(t *testing.T) {
-	everything := []string{"brew", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "cargo", "gem", "mise"}
+	everything := []string{"brew", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "python3", "cargo", "gem", "mise"}
 	tests := []struct {
 		id      string
 		bins    []string
@@ -1181,15 +1181,15 @@ func TestDetect(t *testing.T) {
 		skipped map[string]string
 	}{
 		{"a machine with nothing set up names every provider and why", nil, nil, nil, map[string]string{
-			"brew": "brew not on PATH", "npm": "npm not on PATH", "bun": "bun not on PATH", "pnpm": "pnpm not on PATH", "yarn": "yarn not on PATH", "cargo": "cargo not on PATH", "gem": "gem not on PATH", "composer": "composer not on PATH", "pipx": "pipx not on PATH",
+			"brew": "brew not on PATH", "npm": "npm not on PATH", "bun": "bun not on PATH", "pnpm": "pnpm not on PATH", "yarn": "yarn not on PATH", "cargo": "cargo not on PATH", "gem": "gem not on PATH", "composer": "composer not on PATH", "pipx": "pipx not on PATH", "pip": "python3 not on PATH",
 			"uv": "uv not on PATH", "go": "no Go binary directory", "mise": "mise not on PATH", "skills": "no ~/.agents/skills directory",
 		}},
 		{"a machine with some set up skips the rest", []string{"uv"}, []string{"gobin"}, []string{"uv", "go"}, map[string]string{
-			"brew": "brew not on PATH", "npm": "npm not on PATH", "bun": "bun not on PATH", "pnpm": "pnpm not on PATH", "yarn": "yarn not on PATH", "cargo": "cargo not on PATH", "gem": "gem not on PATH", "composer": "composer not on PATH", "pipx": "pipx not on PATH",
+			"brew": "brew not on PATH", "npm": "npm not on PATH", "bun": "bun not on PATH", "pnpm": "pnpm not on PATH", "yarn": "yarn not on PATH", "cargo": "cargo not on PATH", "gem": "gem not on PATH", "composer": "composer not on PATH", "pipx": "pipx not on PATH", "pip": "python3 not on PATH",
 			"mise": "mise not on PATH", "skills": "no ~/.agents/skills directory",
 		}},
 		{"a machine with everything set up skips nothing", everything, []string{"gobin", ".agents/skills"},
-			[]string{"brew", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "go", "cargo", "gem", "mise", "skills"}, map[string]string{}},
+			[]string{"brew", "npm", "bun", "pnpm", "yarn", "composer", "pipx", "uv", "pip", "go", "cargo", "gem", "mise", "skills"}, map[string]string{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {
