@@ -104,6 +104,10 @@ try {
   --viewer-fg: var(--viewer-ink);
   --backdrop: light-dark(var(--backdrop-light), var(--backdrop-dark));
 
+  --analytics-bg: var(--surface);
+  --analytics-ink: var(--text);
+  --analytics-line: var(--border-strong);
+
   --display: "Inter Tight", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --serif: "Instrument Serif", Georgia, "Times New Roman", serif;
   --body: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
@@ -297,7 +301,8 @@ footer { padding: 34px 0 46px; }
 .proof { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .proof img { height: 20px; }
 .credit { display: flex; gap: 22px; font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.04em; color: var(--muted); }
-.credit a:hover { color: var(--accent); }
+.credit a:hover, .credit button:hover { color: var(--accent); }
+.credit button { border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 
 @media (max-width: 1040px) {
   .hero-grid { grid-template-columns: 1fr; gap: 26px; align-items: start; }
@@ -317,6 +322,7 @@ footer { padding: 34px 0 46px; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 </style>
+<script src="/analytics.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -491,6 +497,7 @@ footer { padding: 34px 0 46px; }
     <div class="credit">
       <a href="https://github.com/vuon9">@vuon9</a>
       <a href="https://github.com/vuon9/kho/blob/main/LICENSE">MIT License</a>
+      <button type="button" data-analytics-choice hidden>Cookies</button>
     </div>
   </div>
 </footer>
