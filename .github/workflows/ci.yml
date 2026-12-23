@@ -61,7 +61,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # GitHub is often short of Macs, so a change with nothing to test takes a
+    # Linux runner. The job keeps its name, which main requires.
+    runs-on: >-
+      ${{ (
+        needs.changes.result != 'success' ||
+        needs.changes.outputs.go == 'true' ||
+        needs.changes.outputs.docs == 'true'
+      ) && matrix.os || 'ubuntu-latest' }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         if: needs.changes.result != 'success' || needs.changes.outputs.go == 'true' || needs.changes.outputs.docs == 'true'
